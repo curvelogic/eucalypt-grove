@@ -1,0 +1,83 @@
+# tests.eu — invariants and round-trips for the music model.
+#
+# Run with: eu test tests.eu
+#
+# `//=` asserts equality, `//!` asserts truth; both report expected-vs-actual
+# diagnostics on failure.  A target whose assertions all hold reports PASS.
+{ import: "music.eu" }
+
+` "`triple?(xs)` — does `xs` have exactly three elements?"
+triple?(xs): (xs count) = 3
+
+` "`nonempty-str?(s)` — is `s` a non-empty string?"
+nonempty-str?(s): (s str.len) > 0
+
+` "`chord-at(d)` — chord name at diatonic degree `d` of C major (sharp spelling)."
+chord-at(d): chord-name(:sharp, triad(:major, 60, d))
+
+` { target: :test-scales
+    doc: "Interval patterns expand to the right semitone offsets and MIDI notes." }
+test-scales: {
+  major-intervals: scale-intervals(:major) //= [0, 2, 4, 5, 7, 9, 11]
+  dorian-intervals: scale-intervals(:dorian) //= [0, 2, 3, 5, 7, 9, 10]
+  c-major-notes: scale-notes(:major, 60) //= [60, 62, 64, 65, 67, 69, 71]
+}
+
+` { target: :test-pitch
+    doc: "Pitch class, octave and note naming are consistent (C4 = MIDI 60)." }
+test-pitch: {
+  pclass: 60 pitch-class //= 0
+  octave-mid: 60 octave-of //= 4
+  octave-up: 72 octave-of //= 5
+  name-c: note-name(:sharp, 60) //= "C4"
+  name-sharp: note-name(:sharp, 61) //= "C#4"
+  name-flat: note-name(:flat, 61) //= "Db4"
+}
+
+` { target: :test-harmony
+    doc: "Diatonic triads of C major have the textbook qualities and names." }
+test-harmony: {
+  qualities: diatonic-triads(:major, 60) map(triad-quality)
+    //= [:major, :minor, :minor, :major, :major, :minor, :diminished]
+  chord-names: range(0, 7) map(chord-at)
+    //= ["C", "Dm", "Em", "F", "G", "Am", "Bdim"]
+}
+
+` { target: :test-progression
+    doc: "The ii–V–I progression in C major resolves to Dm, G, C." }
+test-progression: {
+  two: triad(:major, 60, 1) //= [62, 65, 69]
+  five: triad(:major, 60, 4) //= [67, 71, 74]
+  one: triad(:major, 60, 0) //= [60, 64, 67]
+}
+
+# Sample renders built directly from the library (independent of the showcase).
+` :suppress
+sample-abc: abc-tune(
+  { index: 1, title: "scale", meter: "4/4", unit: "1/4", key: "C" },
+  [scale-notes(:major, 60) map(abc-note(:sharp)) abc-bars])
+
+` :suppress
+sample-ly-music: scale-notes(:major, 60) map(ly-note(:sharp)) str.join-on(" ")
+
+` :suppress
+sample-ly: ly-score(
+  { title: "scale", tonic: "c", mode: "\major", time: "4/4" }, sample-ly-music)
+
+` { target: :test-render
+    doc: "Integrity: each renderer produces non-empty output with the expected anchors." }
+test-render: {
+  abc-header: sample-abc str.contains?("X:1") //!
+  abc-key: sample-abc str.contains?("K:C") //!
+  abc-nonempty: (sample-abc str.len) > 0 //!
+  ly-score: sample-ly str.contains?("score") //!
+  ly-key: sample-ly str.contains?("key c") //!
+  ly-nonempty: (sample-ly str.len) > 0 //!
+}
+
+` { target: :test-invariant
+    doc: "Structural invariants: every triad has three notes; every scale note names cleanly." }
+test-invariant: {
+  triads-are-triads: diatonic-triads(:major, 60) all(triple?) //!
+  names-nonempty: scale-notes(:major, 60) map(note-name(:sharp)) all(nonempty-str?) //!
+}

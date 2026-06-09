@@ -1,0 +1,84 @@
+# showcase.eu — a worked example: the C major scale and a ii–V–I progression,
+# the one model rendered three ways.
+#
+#   eu examples/showcase.eu              # structured summary (YAML)
+#   eu -t abc examples/showcase.eu       # ABC notation
+#   eu -t lilypond examples/showcase.eu  # LilyPond
+{ import: "../music.eu" }
+
+` :suppress
+mode: :major
+
+# Middle C (C4 = MIDI 60).
+` :suppress
+tonic: 60
+
+` :suppress
+spelling: :sharp
+
+` :suppress
+key-name: pc-name(spelling, tonic pitch-class)
+
+# One octave of the scale plus the closing tonic an octave up.
+` :suppress
+scale-pitches: scale-notes(mode, tonic) ++ [tonic + 12]
+
+` :suppress
+triads: diatonic-triads(mode, tonic)
+
+# ii–V–I as zero-based scale degrees.
+` :suppress
+prog-chords: {
+  at(d): triads nth(d)
+}.([1, 4, 0] map(at))
+
+` "Describe the diatonic triad on `degree`: its numeral, quality and note names."
+describe-chord(degree): {
+  ns: triads nth(degree)
+  q: triad-quality(ns)
+  num: degree + 1
+  rn: roman(degree, q)
+  nm: chord-name(spelling, ns)
+  note-names: ns map(note-name(spelling))
+}.({
+  degree: num
+  numeral: rn
+  name: nm
+  quality: q
+  notes: note-names
+})
+
+` "Describe one progression step: its label and resolved chord."
+prog-step(label, ns): {
+  numeral: label
+  name: chord-name(spelling, ns)
+  notes: ns map(note-name(spelling))
+}
+
+` { target: :main
+    doc: "Structured summary of the showcase: the model computed as data." }
+summary: {
+  key: "{key-name} {mode}"
+  scale: scale-pitches map(note-name(spelling))
+  diatonic-triads: range(0, 7) map(describe-chord)
+  progression: zip-with(prog-step, ["ii", "V", "I"], prog-chords)
+}
+
+` { target: :abc format: :text
+    doc: "The showcase rendered as ABC notation." }
+abc: abc-tune(
+  { index: 1, title: "Grove demo — C major", meter: "4/4", unit: "1/4", key: "C" },
+  [ scale-pitches map(abc-note(spelling)) abc-bars,
+    prog-chords map(abc-chord(spelling)) str.join-on(" ") ])
+
+` { target: :lilypond format: :text
+    doc: "The showcase rendered as LilyPond." }
+lilypond: {
+  ns: scale-pitches map(ly-note(spelling))
+  scale-head: ns head
+  scale-tail: ns tail str.join-on(" ")
+  scale-line: "{scale-head}4 {scale-tail}"
+  prog-line: prog-chords map(ly-chord(spelling)) str.join-on(" ")
+}.(ly-score(
+  { title: "Grove demo — C major", tonic: "c", mode: "\major", time: "4/4" },
+  "{scale-line} {prog-line}"))
