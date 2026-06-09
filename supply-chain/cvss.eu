@@ -56,58 +56,43 @@ not-x?(pair): (pair second) != :X
 ` "`parse-vector(s)` — parse a `CVSS:3.1/AV:N/...` string into `{{ AV: :N, ... }}`, dropping Not-Defined (`:X`) metrics."
 parse-vector(s): s str.split-on("/") drop(1) map(str.split-on("[:]") ; map(sym)) filter(not-x?) block
 
+` "`weigh(table, keys, v)` — the weight (from `table`) of the first of metric `keys` set in vector `v`; an absent metric resolves to the table's `:X` (Not Defined) entry."
+weigh(table, keys, v): table lookup(v lookup-alts(keys, :X))
+
+` "`temporal-mult(v)` — the Exploit-Maturity × Remediation-Level × Report-Confidence multiplier."
+temporal-mult(v): weigh(e-weight, [:E], v) * weigh(rl-weight, [:RL], v) * weigh(rc-weight, [:RC], v)
+
 ` "`base-score(v)` — the CVSS v3.1 base score (0.0–10.0) of a parsed vector."
 base-score(v): {
   changed: v.S = :C
-  av: av-weight lookup(v.AV)
-  ac: ac-weight lookup(v.AC)
-  ui: ui-weight lookup(v.UI)
-  pr: changed then(pr-changed, pr-unchanged) lookup(v.PR)
-  c: cia-weight lookup(v.C)
-  i: cia-weight lookup(v.I)
-  a: cia-weight lookup(v.A)
-  exploitability: 8.22 * av * ac * pr * ui
-  iss: 1 - ((1 - c) * (1 - i) * (1 - a))
+  pr-table: changed then(pr-changed, pr-unchanged)
+  exploitability: 8.22 * weigh(av-weight, [:AV], v) * weigh(ac-weight, [:AC], v) * weigh(pr-table, [:PR], v) * weigh(ui-weight, [:UI], v)
+  iss: 1 - ((1 - weigh(cia-weight, [:C], v)) * (1 - weigh(cia-weight, [:I], v)) * (1 - weigh(cia-weight, [:A], v)))
   impact: changed then(7.52 * (iss - 0.029) - 3.25 * ((iss - 0.02) ^ 15), 6.42 * iss)
   raw: impact + exploitability
-}.(impact <= 0 then(
-  0.0,
-  changed then(roundup(min(1.08 * raw, 10)), roundup(min(raw, 10)))))
+  factor: changed then(1.08, 1.0)
+}.(impact <= 0 then(0.0, roundup(min(factor * raw, 10))))
 
 ` "`temporal-score(v)` — base score modified by Exploit Maturity / Remediation / Confidence."
-temporal-score(v): {
-  e: e-weight lookup-or(v lookup-or(:E, :X), 1.0)
-  rl: rl-weight lookup-or(v lookup-or(:RL, :X), 1.0)
-  rc: rc-weight lookup-or(v lookup-or(:RC, :X), 1.0)
-}.(roundup(base-score(v) * e * rl * rc))
+temporal-score(v): roundup(base-score(v) * temporal-mult(v))
 
 ` "`environmental-score(v)` — the base recomputed with modified metrics, then temporal factors."
 environmental-score(v): {
   # Modified metrics fall back to their base metric (`:X` already dropped at parse).
   changed: (v lookup-alts([:MS, :S], :X)) = :C
-  cr: req-weight lookup-or(v lookup-or(:CR, :X), 1.0)
-  ir: req-weight lookup-or(v lookup-or(:IR, :X), 1.0)
-  ar: req-weight lookup-or(v lookup-or(:AR, :X), 1.0)
-  mav: av-weight lookup(v lookup-alts([:MAV, :AV], :X))
-  mac: ac-weight lookup(v lookup-alts([:MAC, :AC], :X))
-  mui: ui-weight lookup(v lookup-alts([:MUI, :UI], :X))
-  mpr: changed then(pr-changed, pr-unchanged) lookup(v lookup-alts([:MPR, :PR], :X))
-  mc: cia-weight lookup(v lookup-alts([:MC, :C], :X))
-  mi: cia-weight lookup(v lookup-alts([:MI, :I], :X))
-  ma: cia-weight lookup(v lookup-alts([:MA, :A], :X))
-  e: e-weight lookup-or(v lookup-or(:E, :X), 1.0)
-  rl: rl-weight lookup-or(v lookup-or(:RL, :X), 1.0)
-  rc: rc-weight lookup-or(v lookup-or(:RC, :X), 1.0)
+  pr-table: changed then(pr-changed, pr-unchanged)
+  mc: weigh(cia-weight, [:MC, :C], v)
+  mi: weigh(cia-weight, [:MI, :I], v)
+  ma: weigh(cia-weight, [:MA, :A], v)
+  cr: weigh(req-weight, [:CR], v)
+  ir: weigh(req-weight, [:IR], v)
+  ar: weigh(req-weight, [:AR], v)
+  m-exploit: 8.22 * weigh(av-weight, [:MAV, :AV], v) * weigh(ac-weight, [:MAC, :AC], v) * weigh(pr-table, [:MPR, :PR], v) * weigh(ui-weight, [:MUI, :UI], v)
   miss: min(1 - ((1 - (mc * cr)) * (1 - (mi * ir)) * (1 - (ma * ar))), 0.915)
-  m-exploit: 8.22 * mav * mac * mpr * mui
   m-impact: changed then(7.52 * (miss - 0.029) - 3.25 * (((miss * 0.9731) - 0.02) ^ 13), 6.42 * miss)
   raw: m-impact + m-exploit
-  tmul: e * rl * rc
-}.(m-impact <= 0 then(
-  0.0,
-  changed then(
-    roundup(roundup(min(1.08 * raw, 10)) * tmul),
-    roundup(roundup(min(raw, 10)) * tmul))))
+  factor: changed then(1.08, 1.0)
+}.(m-impact <= 0 then(0.0, roundup(roundup(min(factor * raw, 10)) * temporal-mult(v))))
 
 ` "`severity(score)` — the CVSS v3.1 qualitative rating for a numeric score."
 severity(score): cond[
