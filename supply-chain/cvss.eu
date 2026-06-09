@@ -1,0 +1,132 @@
+{ doc: "CVSS v3.1 scoring — base, temporal and environmental scores plus
+severity.  A short, brittle vector string (`CVSS:3.1/AV:N/AC:L/...`) is expanded
+into the computed scores people otherwise trust an online calculator for, here as
+a reviewable model.  Implements the FIRST.org v3.1 specification with exact maths
+(÷, real ^) and the spec's float-safe `roundup`." }
+
+# ============================================================================
+# Metric weight tables (absent temporal/environmental metrics default to 1.0)
+# ============================================================================
+
+` :suppress
+av-weight: { N: 0.85, A: 0.62, L: 0.55, P: 0.20 }
+
+` :suppress
+ac-weight: { L: 0.77, H: 0.44 }
+
+` :suppress
+ui-weight: { N: 0.85, R: 0.62 }
+
+` :suppress
+cia-weight: { H: 0.56, L: 0.22, N: 0.0 }
+
+# Privileges Required depends on Scope.
+` :suppress
+pr-unchanged: { N: 0.85, L: 0.62, H: 0.27 }
+
+` :suppress
+pr-changed: { N: 0.85, L: 0.68, H: 0.50 }
+
+# Temporal: Exploit Code Maturity, Remediation Level, Report Confidence.
+` :suppress
+e-weight: { X: 1.0, H: 1.0, F: 0.97, P: 0.94, U: 0.91 }
+
+` :suppress
+rl-weight: { X: 1.0, U: 1.0, W: 0.97, T: 0.96, O: 0.95 }
+
+` :suppress
+rc-weight: { X: 1.0, C: 1.0, R: 0.96, U: 0.92 }
+
+# Security Requirements (CR / IR / AR).
+` :suppress
+req-weight: { X: 1.0, H: 1.5, M: 1.0, L: 0.5 }
+
+# ============================================================================
+# Scoring
+# ============================================================================
+
+` "`roundup(x)` — the CVSS v3.1 float-safe round-up to one decimal place."
+roundup(x): {
+  n: ((x * 100000) + 0.5) floor
+}.((n % 10000) = 0 then(n ÷ 100000, ((n / 10000) + 1) ÷ 10))
+
+` "`not-x?(pair)` — is a `[key, value]` metric pair defined (its value is not `:X`)?"
+not-x?(pair): (pair second) != :X
+
+` "`parse-vector(s)` — parse a `CVSS:3.1/AV:N/...` string into `{{ AV: :N, ... }}`, dropping Not-Defined (`:X`) metrics."
+parse-vector(s): s str.split-on("/") drop(1) map(str.split-on("[:]") ; map(sym)) filter(not-x?) block
+
+` "`weigh(v, keys, table)` — the weight (from `table`) of the first of metric `keys` set in vector `v`; an absent metric resolves to the table's `:X` (Not Defined) entry.  Pipeline style: `cia-weight weigh(v, [:MC, :C])`."
+weigh(v, keys, table): table lookup(v lookup-alts(keys, :X))
+
+` "`temporal-mult(v)` — the Exploit-Maturity × Remediation-Level × Report-Confidence multiplier."
+temporal-mult(v): {
+  e: e-weight weigh(v, [:E])
+  rl: rl-weight weigh(v, [:RL])
+  rc: rc-weight weigh(v, [:RC])
+}.(e * rl * rc)
+
+` "`base-score(v)` — the CVSS v3.1 base score (0.0–10.0) of a parsed vector."
+base-score(v): {
+  changed: v.S = :C
+  pr-table: changed then(pr-changed, pr-unchanged)
+  av: av-weight weigh(v, [:AV])
+  ac: ac-weight weigh(v, [:AC])
+  pr: pr-table weigh(v, [:PR])
+  ui: ui-weight weigh(v, [:UI])
+  c: cia-weight weigh(v, [:C])
+  i: cia-weight weigh(v, [:I])
+  a: cia-weight weigh(v, [:A])
+  exploitability: 8.22 * av * ac * pr * ui
+  iss: 1 - ((1 - c) * (1 - i) * (1 - a))
+  impact: changed then(7.52 * (iss - 0.029) - 3.25 * ((iss - 0.02) ^ 15), 6.42 * iss)
+  raw: impact + exploitability
+  factor: changed then(1.08, 1.0)
+}.(impact <= 0 then(0.0, roundup(min(factor * raw, 10))))
+
+` "`temporal-score(v)` — base score modified by Exploit Maturity / Remediation / Confidence."
+temporal-score(v): roundup(base-score(v) * temporal-mult(v))
+
+` "`environmental-score(v)` — the base recomputed with modified metrics, then temporal factors."
+environmental-score(v): {
+  # Modified metrics fall back to their base metric (`:X` already dropped at parse).
+  changed: (v lookup-alts([:MS, :S], :X)) = :C
+  pr-table: changed then(pr-changed, pr-unchanged)
+  mav: av-weight weigh(v, [:MAV, :AV])
+  mac: ac-weight weigh(v, [:MAC, :AC])
+  mpr: pr-table weigh(v, [:MPR, :PR])
+  mui: ui-weight weigh(v, [:MUI, :UI])
+  mc: cia-weight weigh(v, [:MC, :C])
+  mi: cia-weight weigh(v, [:MI, :I])
+  ma: cia-weight weigh(v, [:MA, :A])
+  cr: req-weight weigh(v, [:CR])
+  ir: req-weight weigh(v, [:IR])
+  ar: req-weight weigh(v, [:AR])
+  m-exploit: 8.22 * mav * mac * mpr * mui
+  miss: min(1 - ((1 - (mc * cr)) * (1 - (mi * ir)) * (1 - (ma * ar))), 0.915)
+  m-impact: changed then(7.52 * (miss - 0.029) - 3.25 * (((miss * 0.9731) - 0.02) ^ 13), 6.42 * miss)
+  raw: m-impact + m-exploit
+  factor: changed then(1.08, 1.0)
+}.(m-impact <= 0 then(0.0, roundup(roundup(min(factor * raw, 10)) * temporal-mult(v))))
+
+` "`severity(score)` — the CVSS v3.1 qualitative rating for a numeric score."
+severity(score): cond[
+  score < 0.1 => :none,
+  score < 4.0 => :low,
+  score < 7.0 => :medium,
+  score < 9.0 => :high,
+  :critical
+]
+
+` "`score(vec-str)` — parse and score a CVSS v3.1 vector: all three scores and severity."
+score(vec-str): {
+  v: parse-vector(vec-str)
+  b: base-score(v)
+  sev: severity(b)
+}.{
+  vector: vec-str
+  base: b
+  temporal: temporal-score(v)
+  environmental: environmental-score(v)
+  severity: sev
+}

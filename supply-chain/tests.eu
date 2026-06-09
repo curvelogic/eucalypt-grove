@@ -1,0 +1,81 @@
+# tests.eu — CVSS v3.1 scores checked against the official FIRST calculator.
+#
+# Run with: eu test tests.eu
+{ import: "cvss.eu" }
+
+` "Base score of a vector string."
+base-of(v): score(v).base
+
+` "Environmental score of a vector string."
+env-of(v): score(v).environmental
+
+` "Is `x` within the valid CVSS range [0, 10]?"
+in-range?(x): (x >= 0) ∧ (x <= 10)
+
+` :suppress
+sample-vectors: [
+  "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+  "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N",
+  "CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:U/C:N/I:N/A:L",
+  "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:R/CR:H/MAV:A"
+]
+
+` { target: :test-base
+    doc: "Base scores match the official FIRST v3.1 calculator." }
+test-base: {
+  critical: base-of("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H") //= 9.8
+  low: base-of("CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N") //= 3.7
+  high: base-of("CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H") //= 7.8
+  scope-changed: base-of("CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N") //= 6.1
+  scope-changed-high: base-of("CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:C/C:H/I:H/A:H") //= 9.1
+  log4shell: base-of("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H") //= 10.0
+}
+
+` { target: :test-temporal
+    doc: "Temporal metrics reduce the score as specified." }
+test-temporal: {
+  fix-available: score("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C").temporal //= 9.1
+}
+
+` { target: :test-environmental
+    doc: "Environmental metrics re-score via the modified-base formula." }
+test-environmental: {
+  modified-impact-up: env-of("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L/MC:H/MI:H/MA:H") //= 9.8
+  modified-exploit-down: env-of("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/MAV:P/MAC:H") //= 6.4
+  requirement-high: env-of("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N/CR:H") //= 9.3
+  # An explicit `:X` (Not Defined) must fall back to the base metric, not stick.
+  explicit-not-defined: env-of("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/MAV:X") //= 9.8
+}
+
+` { target: :test-severity
+    doc: "Severity bands map scores to qualitative ratings." }
+test-severity: {
+  none: severity(0.0) //= :none
+  low: severity(3.9) //= :low
+  medium: severity(4.0) //= :medium
+  high: severity(7.0) //= :high
+  critical: severity(10.0) //= :critical
+}
+
+` { target: :test-roundup
+    doc: "The CVSS round-up gives one-decimal ceilings, float-safely." }
+test-roundup: {
+  exact: roundup(9.8) //= 9.8
+  up: roundup(9.81) //= 9.9
+  whole: roundup(10) //= 10.0
+  tiny: roundup(0.030001) //= 0.1
+}
+
+` { target: :test-parse
+    doc: "Vector parsing yields the expected metric map." }
+test-parse: {
+  av: parse-vector("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H").AV //= :N
+  scope: parse-vector("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H").S //= :C
+}
+
+` { target: :test-invariant
+    doc: "Integrity: every base and environmental score lies within [0, 10]." }
+test-invariant: {
+  base-in-range: sample-vectors map(base-of) all(in-range?) //!
+  env-in-range: sample-vectors map(env-of) all(in-range?) //!
+}
