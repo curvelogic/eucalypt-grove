@@ -56,18 +56,29 @@ not-x?(pair): (pair second) != :X
 ` "`parse-vector(s)` — parse a `CVSS:3.1/AV:N/...` string into `{{ AV: :N, ... }}`, dropping Not-Defined (`:X`) metrics."
 parse-vector(s): s str.split-on("/") drop(1) map(str.split-on("[:]") ; map(sym)) filter(not-x?) block
 
-` "`weigh(table, keys, v)` — the weight (from `table`) of the first of metric `keys` set in vector `v`; an absent metric resolves to the table's `:X` (Not Defined) entry."
-weigh(table, keys, v): table lookup(v lookup-alts(keys, :X))
+` "`weigh(v, keys, table)` — the weight (from `table`) of the first of metric `keys` set in vector `v`; an absent metric resolves to the table's `:X` (Not Defined) entry.  Pipeline style: `cia-weight weigh(v, [:MC, :C])`."
+weigh(v, keys, table): table lookup(v lookup-alts(keys, :X))
 
 ` "`temporal-mult(v)` — the Exploit-Maturity × Remediation-Level × Report-Confidence multiplier."
-temporal-mult(v): weigh(e-weight, [:E], v) * weigh(rl-weight, [:RL], v) * weigh(rc-weight, [:RC], v)
+temporal-mult(v): {
+  e: e-weight weigh(v, [:E])
+  rl: rl-weight weigh(v, [:RL])
+  rc: rc-weight weigh(v, [:RC])
+}.(e * rl * rc)
 
 ` "`base-score(v)` — the CVSS v3.1 base score (0.0–10.0) of a parsed vector."
 base-score(v): {
   changed: v.S = :C
   pr-table: changed then(pr-changed, pr-unchanged)
-  exploitability: 8.22 * weigh(av-weight, [:AV], v) * weigh(ac-weight, [:AC], v) * weigh(pr-table, [:PR], v) * weigh(ui-weight, [:UI], v)
-  iss: 1 - ((1 - weigh(cia-weight, [:C], v)) * (1 - weigh(cia-weight, [:I], v)) * (1 - weigh(cia-weight, [:A], v)))
+  av: av-weight weigh(v, [:AV])
+  ac: ac-weight weigh(v, [:AC])
+  pr: pr-table weigh(v, [:PR])
+  ui: ui-weight weigh(v, [:UI])
+  c: cia-weight weigh(v, [:C])
+  i: cia-weight weigh(v, [:I])
+  a: cia-weight weigh(v, [:A])
+  exploitability: 8.22 * av * ac * pr * ui
+  iss: 1 - ((1 - c) * (1 - i) * (1 - a))
   impact: changed then(7.52 * (iss - 0.029) - 3.25 * ((iss - 0.02) ^ 15), 6.42 * iss)
   raw: impact + exploitability
   factor: changed then(1.08, 1.0)
@@ -81,13 +92,17 @@ environmental-score(v): {
   # Modified metrics fall back to their base metric (`:X` already dropped at parse).
   changed: (v lookup-alts([:MS, :S], :X)) = :C
   pr-table: changed then(pr-changed, pr-unchanged)
-  mc: weigh(cia-weight, [:MC, :C], v)
-  mi: weigh(cia-weight, [:MI, :I], v)
-  ma: weigh(cia-weight, [:MA, :A], v)
-  cr: weigh(req-weight, [:CR], v)
-  ir: weigh(req-weight, [:IR], v)
-  ar: weigh(req-weight, [:AR], v)
-  m-exploit: 8.22 * weigh(av-weight, [:MAV, :AV], v) * weigh(ac-weight, [:MAC, :AC], v) * weigh(pr-table, [:MPR, :PR], v) * weigh(ui-weight, [:MUI, :UI], v)
+  mav: av-weight weigh(v, [:MAV, :AV])
+  mac: ac-weight weigh(v, [:MAC, :AC])
+  mpr: pr-table weigh(v, [:MPR, :PR])
+  mui: ui-weight weigh(v, [:MUI, :UI])
+  mc: cia-weight weigh(v, [:MC, :C])
+  mi: cia-weight weigh(v, [:MI, :I])
+  ma: cia-weight weigh(v, [:MA, :A])
+  cr: req-weight weigh(v, [:CR])
+  ir: req-weight weigh(v, [:IR])
+  ar: req-weight weigh(v, [:AR])
+  m-exploit: 8.22 * mav * mac * mpr * mui
   miss: min(1 - ((1 - (mc * cr)) * (1 - (mi * ir)) * (1 - (ma * ar))), 0.915)
   m-impact: changed then(7.52 * (miss - 0.029) - 3.25 * (((miss * 0.9731) - 0.02) ^ 13), 6.42 * miss)
   raw: m-impact + m-exploit
