@@ -1,0 +1,34 @@
+name: grove
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  test:
+    name: eu test
+    runs-on: ubuntu-latest
+    env:
+      EU_TAG: "0.7.0.1851"
+      EU_SHA256: "c349b6de3a831f6469c8f3de98e1c2937343b0fe68f256d2a82dd5270b54b4f5"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install eucalypt
+        run: |
+          set -euo pipefail
+          url="https://github.com/curvelogic/eucalypt/releases/download/${EU_TAG}/eucalypt-x86_64-linux.tgz"
+          curl -fsSL "$url" -o eu.tgz
+          echo "${EU_SHA256}  eu.tgz" | sha256sum -c -
+          tar -xzf eu.tgz
+          sudo install eucalypt-x86_64-linux/eu /usr/local/bin/eu
+          eu version
+      - name: Run project tests
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          failed=0
+          for tests in */tests.eu; do
+            echo "== $(dirname "$tests") =="
+            eu test "$tests" || failed=1
+          done
+          exit $failed

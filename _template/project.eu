@@ -1,0 +1,6 @@
+# Template project — replace with a real model and renderers.
+title: "template"
+items: [1, 2, 3]
+# `count` is a prelude function; name the binding differently to avoid shadowing
+# it (a self-referential binding would recurse forever — see syntax-gotchas).
+total: items count

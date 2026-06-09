@@ -1,0 +1,11 @@
+/out/
+*/out/
+*.rendered.*
+*.tmp
+.result/
+**/.result/
+.DS_Store
+*.swp
+*~
+.idea/
+.vscode/
