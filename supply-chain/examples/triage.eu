@@ -1,15 +1,11 @@
-# triage.eu — score a list of findings and rank them for remediation.
-#
-#   eu examples/triage.eu             # the ranked findings as data (YAML)
-#   eu -t report examples/triage.eu   # a markdown triage table
-#
-# The findings are well-known CVEs carrying representative CVSS v3.1 base
-# metrics; the temporal and environmental metrics (E/RL/RC, CR, M*) are
-# illustrative per-organisation context, showing how the *same* CVE re-scores
-# in your environment.
-{ import: "../cvss.eu" }
+{ import: "../cvss.eu"
+  doc: "A worked CVSS triage example — score a list of findings and rank them
+for remediation.  Render the `:main` target for the ranked findings (YAML) or
+`:report` for a markdown table." }
 
-` :suppress
+` "Well-known CVEs carrying representative CVSS v3.1 base metrics; the temporal
+and environmental metrics (E/RL/RC, CR, M*) are illustrative per-organisation
+context, showing how the same CVE re-scores in your environment."
 findings: [
   { cve: "CVE-2021-44228"
     component: "log4j-core 2.14.1"
@@ -29,16 +25,14 @@ findings: [
     vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:L/MAV:A" },
   { cve: "CVE-2020-8203"
     component: "lodash 4.17.15"
-    note: "Prototype pollution — low base, no environmental change"
+    note: "Prototype pollution — moderate base, no environmental change"
     vector: "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:N/I:H/A:N" }
 ]
 
-# Merge each finding with its computed scores, then rank by the
-# environmental (per-org) score, highest risk first.
 ` "Score a finding by merging its CVSS scores into it."
 scored(f): f << score(f.vector)
 
-` :suppress
+` "Findings scored and ranked by their environmental (per-org) score, highest risk first."
 ranked: findings map(scored) sort-by-num(_.environmental) reverse
 
 ` { target: :main
@@ -48,9 +42,12 @@ triage: ranked
 ` "One markdown table row for a scored finding."
 report-row(f): "| {f.cve} | {f.component} | {f.base} | {f.environmental} | {f.severity} |"
 
-` { target: :report format: :text
-    doc: "A markdown triage table, ranked by environmental score." }
-report: ([
+` "The markdown table header for the triage report."
+report-header: [
   "| CVE | Component | Base | Env | Base severity |",
   "| --- | --------- | ---- | --- | ------------- |"
-] ++ (ranked map(report-row))) str.join-on(c"\n")
+]
+
+` { target: :report format: :text
+    doc: "A markdown triage table, ranked by environmental score." }
+report: report-header ++ (ranked map(report-row)) str.join-on(c"\n")
