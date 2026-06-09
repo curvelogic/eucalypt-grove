@@ -1,0 +1,168 @@
+{ doc: "SBOM authoring and merging — one component inventory, emitted as both
+CycloneDX 1.6 and SPDX 2.3 JSON.
+
+A software bill of materials is large, repetitive JSON whose component data is
+assembled from several sources (a package manifest, a scanner report) that each
+know only part of the picture — one has licences, another has hashes.  Here a
+compact canonical component model is merged from those sources by package URL and
+rendered to either standard from the *same* data, with referential-integrity
+invariants.  Serial numbers / namespaces are derived from the content hash
+(`str.sha256`) so the output is deterministic and diffable." }
+
+` :suppress
+tool: { name: "eucalypt-grove-sbom", version: "0.1.0" }
+
+# ============================================================================
+# Component model and package URLs
+# ============================================================================
+
+` "`purl(type, group, name, version)` — a package URL `pkg:type/group/name@version` (an empty `group` is omitted)."
+purl(type, group, name, version): (group = "") then("pkg:{type}/{name}@{version}", "pkg:{type}/{group}/{name}@{version}")
+
+` "`component(spec)` — normalise a raw `{{ ecosystem, name, version, group?, type?, licenses?, hashes? }}` record into a canonical component: compute its purl from the `ecosystem` (purl type), and default the CycloneDX classification `type` to `:library`."
+component(spec): {
+  ref: purl(spec.ecosystem, spec lookup-or(:group, ""), spec.name, spec.version)
+}.({
+  type: :library
+  licenses: []
+  hashes: {}
+} << spec << { purl: ref })
+
+# ============================================================================
+# Merging sources by package URL
+# ============================================================================
+
+` "`merge-pair(a, b)` — combine two records of the same component: union licences, merge hash blocks, later fields winning otherwise."
+merge-pair(a, b): a << b << {
+  licenses: (a.licenses ++ b.licenses) set.from-list set.to-list
+  hashes: a.hashes << b.hashes
+}
+
+` "`merge-boms(sources)` — flatten several component lists, group by purl, and merge each group into one canonical component."
+merge-boms(sources): sources concat group-by(_.purl) values map(reduce(merge-pair))
+
+# ============================================================================
+# Deterministic identity (content-addressed)
+# ============================================================================
+
+` "`content-hash(components)` — a stable SHA-256 over the sorted component purls."
+content-hash(components): components map(_.purl) sort-strs str.join-on("|") str.sha256
+
+` "`uuid-of(hash)` — format a hex hash as a UUID-shaped `8-4-4-4-12` string."
+uuid-of(hash): hash str.replace("^(........)(....)(....)(....)(............).*$", "$1-$2-$3-$4-$5")
+
+` "`serial-number(components)` — a deterministic `urn:uuid:` derived from the content hash."
+serial-number(components): {
+  id: uuid-of(content-hash(components))
+}.("urn:uuid:{id}")
+
+# ============================================================================
+# CycloneDX 1.6 (JSON)
+# ============================================================================
+
+` "`cyclonedx(meta, components)` — a CycloneDX 1.6 BOM for `meta` `{{ name, version, timestamp }}`; pipeline: `components cyclonedx(meta)`."
+cyclonedx(meta, components): {
+  comps: components map(cdx-component)
+  serial: serial-number(components)
+  deps: [{ ref: meta.name, dependsOn: components map(_.purl) }]
+}.({
+  bomFormat: "CycloneDX"
+  specVersion: "1.6"
+  serialNumber: serial
+  version: 1
+  metadata: {
+    timestamp: meta.timestamp
+    tools: { components: [{ type: :application, name: tool.name, version: tool.version }] }
+    component: { type: :application, bom-ref: meta.name, name: meta.name, version: meta.version }
+  }
+  components: comps
+  dependencies: deps
+})
+
+` "`cdx-component(c)` — a canonical component as a CycloneDX `component` entry."
+cdx-component(c): {
+  type: c.type
+  bom-ref: c.purl
+  name: c.name
+  version: c.version
+  purl: c.purl
+} << ((c has(:group)) then({ group: c.group }, {})) << cdx-licenses(c) << cdx-hashes(c)
+
+` "`cdx-licenses(c)` — the CycloneDX `licenses` array, omitted when there are none."
+cdx-licenses(c): c.licenses nil? then({}, { licenses: c.licenses map(cdx-license) })
+
+` "`cdx-license(lic)` — a CycloneDX SPDX-id licence choice."
+cdx-license(lic): { license: { id: lic } }
+
+` "`cdx-hashes(c)` — the CycloneDX `hashes` array, omitted when there are none."
+cdx-hashes(c): c.hashes elements nil? then({}, { hashes: c.hashes elements map(cdx-hash) })
+
+` "`cdx-hash(kv)` — a `{{ alg, content }}` hash entry from an `alg: digest` pair."
+cdx-hash(kv): { alg: kv first, content: kv second }
+
+# ============================================================================
+# SPDX 2.3 (JSON)
+# ============================================================================
+
+` "`spdx(meta, components)` — an SPDX 2.3 document for `meta` `{{ name, version, timestamp }}`; pipeline: `components spdx(meta)`."
+spdx(meta, components): {
+  ch: content-hash(components)
+}.({
+  spdxVersion: "SPDX-2.3"
+  dataLicense: "CC0-1.0"
+  SPDXID: "SPDXRef-DOCUMENT"
+  name: "{meta.name}-sbom"
+  documentNamespace: "https://grove.example/spdx/{meta.name}/{ch}"
+  creationInfo: {
+    created: meta.timestamp
+    creators: ["Tool: {tool.name}-{tool.version}"]
+  }
+  packages: components map(spdx-package)
+  relationships: components map(spdx-describes)
+})
+
+` "`spdxid(c)` — a valid `SPDXRef-Package-…` identifier (only `A-Za-z0-9.-` survive)."
+spdxid(c): "SPDXRef-Package-{c.name}-{c.version}" str.replace("[^A-Za-z0-9.-]", "-")
+
+` "`spdx-package(c)` — a canonical component as an SPDX `package`."
+spdx-package(c): {
+  name: c.name
+  SPDXID: spdxid(c)
+  versionInfo: c.version
+  downloadLocation: "NOASSERTION"
+  licenseConcluded: spdx-license(c)
+  licenseDeclared: spdx-license(c)
+  externalRefs: [{ referenceCategory: "PACKAGE-MANAGER", referenceType: "purl", referenceLocator: c.purl }]
+} << spdx-checksums(c)
+
+` "`spdx-license(c)` — an SPDX licence expression (licences joined by `AND`), or `NOASSERTION`."
+spdx-license(c): c.licenses nil? then("NOASSERTION", c.licenses str.join-on(" AND "))
+
+` "`spdx-checksums(c)` — the SPDX `checksums` array (algorithm names de-hyphenated), omitted when none."
+spdx-checksums(c): c.hashes elements nil? then({}, { checksums: c.hashes elements map(spdx-checksum) })
+
+` "`spdx-checksum(kv)` — an SPDX `{{ algorithm, checksumValue }}` from an `alg: digest` pair."
+spdx-checksum(kv): {
+  algo: kv first
+}.({ algorithm: "{algo}" str.replace("[-]", ""), checksumValue: kv second })
+
+` "`spdx-describes(c)` — a `DESCRIBES` relationship from the document to a package."
+spdx-describes(c): { spdxElementId: "SPDXRef-DOCUMENT", relatedSpdxElement: spdxid(c), relationshipType: "DESCRIBES" }
+
+# ============================================================================
+# Integrity invariants
+# ============================================================================
+
+` "`every-component-identified?(components)` — every component carries a purl."
+every-component-identified?(components): components all(has(:purl))
+
+` "`unique-purls?(components)` — no two components share a purl after merge."
+unique-purls?(components): {
+  purls: components map(_.purl)
+}.((purls set.from-list set.size) = (purls count))
+
+` "`dependencies-resolve?(bom)` — every `dependsOn` ref in a CycloneDX bom is a component purl."
+dependencies-resolve?(bom): {
+  known: bom.components map(_.purl) set.from-list
+  in-known?(ref): known set.contains?(ref)
+}.(bom.dependencies mapcat(_.dependsOn) all(in-known?))

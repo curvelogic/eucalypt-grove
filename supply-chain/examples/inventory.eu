@@ -1,0 +1,48 @@
+{ import: "../sbom.eu"
+  doc: "A worked SBOM example — one inventory for a small full-stack service,
+assembled from two feeds and emitted as both standards.  Render the `:main`
+target as JSON for CycloneDX, `:spdx` for SPDX, or `:inventory` for the merged
+component list:
+
+    eu -j examples/inventory.eu              # CycloneDX 1.6
+    eu -j -t spdx examples/inventory.eu      # SPDX 2.3
+    eu -t inventory examples/inventory.eu    # the merged components (YAML)" }
+
+` { doc: "What the dependency manifest (pom.xml / package.json) knows: ecosystem,
+coordinates and declared licences — but no artefact hashes." }
+manifest: [
+  { ecosystem: :maven group: "org.apache.logging.log4j" name: "log4j-core" version: "2.17.1" licenses: ["Apache-2.0"] },
+  { ecosystem: :maven group: "com.fasterxml.jackson.core" name: "jackson-databind" version: "2.13.4.2" licenses: ["Apache-2.0"] },
+  { ecosystem: :maven group: "org.springframework" name: "spring-core" version: "5.3.21" licenses: ["Apache-2.0"] },
+  { ecosystem: :npm name: "lodash" version: "4.17.21" licenses: ["MIT"] },
+  { ecosystem: :npm name: "express" version: "4.18.2" licenses: ["MIT"] }
+] map(component)
+
+` { doc: "What a binary scanner (syft / trivy) knows: the same components by purl,
+carrying artefact SHA-256 digests — but no licences.  (Digests here are derived
+with `str.sha256` so the example is self-contained and deterministic.)" }
+scan: [
+  { ecosystem: :maven group: "org.apache.logging.log4j" name: "log4j-core" version: "2.17.1" hashes: { SHA-256: str.sha256("log4j-core@2.17.1") } },
+  { ecosystem: :maven group: "com.fasterxml.jackson.core" name: "jackson-databind" version: "2.13.4.2" hashes: { SHA-256: str.sha256("jackson-databind@2.13.4.2") } },
+  { ecosystem: :maven group: "org.springframework" name: "spring-core" version: "5.3.21" hashes: { SHA-256: str.sha256("spring-core@5.3.21") } },
+  { ecosystem: :npm name: "lodash" version: "4.17.21" hashes: { SHA-256: str.sha256("lodash@4.17.21") } },
+  { ecosystem: :npm name: "express" version: "4.18.2" hashes: { SHA-256: str.sha256("express@4.18.2") } }
+] map(component)
+
+` "The application the SBOM describes."
+meta: { name: "orders-service" version: "2.3.0" timestamp: "2026-06-09T12:00:00Z" }
+
+` "The two feeds merged by package URL — each component now carries both its licence and its hash."
+inventory: merge-boms([manifest, scan])
+
+` { target: :inventory
+    doc: "The merged canonical component list (YAML)." }
+inventory-view: inventory
+
+` { target: :main
+    doc: "The CycloneDX 1.6 BOM. Render with `eu -j` for JSON." }
+cyclonedx-bom: inventory cyclonedx(meta)
+
+` { target: :spdx
+    doc: "The SPDX 2.3 document. Render with `eu -j -t spdx` for JSON." }
+spdx-doc: inventory spdx(meta)
