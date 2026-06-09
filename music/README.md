@@ -47,8 +47,39 @@ eu -t lilypond examples/showcase.eu  # LilyPond
 eu list-targets examples/showcase.eu # list the targets
 ```
 
-The ABC can be pasted into any ABC renderer (e.g. abcjs); the LilyPond compiles
-with `lilypond`. Both reference renderings are committed under `examples/`.
+## Rendering & playing the output
+
+The point isn't to *replace* a notation editor — it's to **generate** notation
+and audio from a model. The quickest ways to turn the output into something you
+can see and hear:
+
+**ABC** (`eu -t abc examples/showcase.eu > out.abc`)
+
+- *Instant, no install:* paste it into a web ABC editor such as the
+  [abcjs editor](https://editor.drawthedots.com/) — you get engraved notation
+  **and** click-to-play audio immediately.
+- *To MIDI (audio):* `abc2midi out.abc -o out.mid` (from the `abcmidi` package),
+  then play `out.mid` in any player.
+- *To sheet music:* `abcm2ps out.abc -O out.ps` → PostScript/PDF.
+
+**LilyPond** (`eu -t lilypond examples/showcase.eu > out.ly`)
+
+- `lilypond out.ly` → `out.pdf` (engraved score). Add a `\midi { }` block to the
+  score to also emit a `.midi` you can play.
+
+### Why generate it?
+
+This is less useful for *composing* than for **producing practice and study
+material at scale** — exactly the repetitive, must-stay-consistent artefacts the
+grove targets:
+
+- **practice routines** — every scale or mode through all twelve keys, ii–V–I in
+  every key, arpeggio patterns — as playable MIDI and printable sheets;
+- **ear-training drills** — generate and randomise chord-quality or interval
+  exercises from the model;
+- **reference cards** — the diatonic chords/sevenths of a key as a table.
+
+Define the routine once as data; render it to something you can play or print.
 
 ### Sample output
 
@@ -132,3 +163,9 @@ non-empty output with the expected anchors.
 not yet emit natively. It is deferred until the shared `lib/xml.eu` helper lands
 (see the repository `PLAN.md` §3.4) — at which point the same model gains a third
 renderer with no change to the theory.
+
+**Future direction — jazz song forms.** The chord/progression model is a natural
+base for encoding higher-level harmonic vocabulary: naming recurring cells
+(turnarounds, cadences) and assembling standards and forms from them, in the
+spirit of Conrad Cork's *A New Guide to Harmony with LEGO Bricks*. See
+`PLAN.md` §3.2 (C4).

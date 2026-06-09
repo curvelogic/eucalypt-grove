@@ -45,7 +45,8 @@ prelude traps in §2.7 catch everyone.
    recreate from the inlined files in §5.4).
 3. Build the first selected project end-to-end (see §4).
 4. Wire up CI pinned to the verified release (see §5.5).
-5. Flip the repo public once one project is complete and CI is green (§5.7).
+5. Hold the public flip until a few examples are complete (revised — see §5.7);
+   keep building on a feature branch with green CI.
 
 ---
 
@@ -391,6 +392,18 @@ showcase; visually compelling)*
   (text — easy) and MusicXML (XML — exercises the XML helper). Three renderers, one
   model; computation + multi-format in a domain nobody expects a config tool to touch.
 - *Build:* note/interval/scale/chord model + per-format emitters.
+- *Status: built (Phase 0, `music/`).* Pitch/scale/chord model → ABC + LilyPond
+  (each renderer in its own namespace); triads **and** seventh chords with derived
+  qualities (`maj7`, `7`, `m7`, `m7b5`, `dim7`, `mMaj7`); modes of the melodic
+  minor and Messiaen's mode 3 for a jazz vocabulary. MusicXML still pending the
+  XML helper.
+- *Future directions:* practice-routine / ear-training generators (the most
+  immediately useful application — scales and arpeggios across keys and modes
+  rendered to playable/printable form); and encoding **jazz song forms** using
+  the vocabulary of Conrad Cork's *A New Guide to Harmony with LEGO Bricks* (and
+  the wider "bricks" community) — naming recurring harmonic cells (turnarounds,
+  cadences, the "Lego bricks") and assembling standards/forms from them, which
+  the chord/progression model is well placed to grow into.
 
 **C5. Chord charts, fretboard & tablature diagrams**
 - *Pain:* guitar/uke chord libraries and tab are repetitive; big chord dictionaries
@@ -677,7 +690,9 @@ mappings.
 3. **Connectedness** — prefer a small set that tells one coherent story over many
    disconnected toys.
 4. **Path to the public gate** — the *first* complete project should be small and
-   self-contained (one complete project + green CI flips the repo public).
+   self-contained. (The public flip itself is now held until several examples
+   exist — see revised §5.7 — but the first project should still be the small,
+   self-contained one that proves the pipeline.)
 5. **Honour the owner's stated interests** — strong interest in **SBOM/supply-chain
    security** and in moving **beyond infra** into creative domains.
 
@@ -874,9 +889,18 @@ compare) as an integrity check.
 
 ### 5.7 Going public
 
-Flip to public when **both** hold:
-1. At least one project is complete end-to-end (per §4.4), and
-2. CI is green on `main`.
+**Revised (owner decision):** the repo stays private until the portfolio is
+substantial enough to read as a portfolio rather than a single demo. Flip to
+public when **all** hold:
+1. **several** projects are complete end-to-end (per §4.4) — aim for a handful
+   spanning more than one domain (e.g. a creative example, a supply-chain
+   example, an infra example), not just one;
+2. CI is green on `main`; and
+3. a licence has been chosen (§5.8).
+
+(The original gate was "one complete project + green CI". Phase 0 — music — is
+complete and green, but the public flip is deliberately deferred until more
+examples land.)
 
 ### 5.8 Licence (TODO before public)
 
@@ -889,15 +913,17 @@ checklist.
 
 ## 6. Build order / milestones checklist
 
-- [ ] New session created with scope incl. `curvelogic/eucalypt-grove` (+ `eucalypt`).
-- [ ] Confirm `eu version` works (installed by the environment at startup).
-- [ ] Scaffold pushed to `main` (README, CONTRIBUTING, PLAN, _template, lib, .gitignore, CI).
-- [ ] CI pinned to verified release; first green run.
-- [ ] **Phase 0** first project (design-tokens *or* music) complete (§4.4).
-- [ ] **Repo flipped public** (one complete project + green CI + licence).
+- [x] New session created with scope incl. `curvelogic/eucalypt-grove` (+ `eucalypt`).
+- [x] Confirm `eu version` works (installed by the environment at startup).
+- [x] Scaffold pushed (on a feature branch → PR to `main`, per session policy).
+- [x] CI pinned to verified release; first green run.
+- [x] **Phase 0** first project — **music** complete (§4.4): scales / triads /
+      sevenths / progressions → ABC + LilyPond, with a jazz vocabulary; `eu test` green.
 - [ ] **Phase 1** supply-chain cluster (sbom → cvss → vex) + `lib/xml.eu`.
 - [ ] **Phase 2** kubernetes + overlays; monitoring-mixin.
 - [ ] **Phase 3** diagrams (+ C4); game-data/D&D; OSCAL; sigma.
+- [ ] **Repo flipped public** — *deferred until several examples are complete*
+      (revised §5.7): green CI on `main` + a licence.
 - [ ] **Phase 4** Backstage capstone; threat-model-as-code capstone.
 
 ---
