@@ -1,0 +1,103 @@
+# tests.eu — invariants and round-trips for the music model.
+#
+# Run with: eu test tests.eu
+#
+# `//=` asserts equality, `//!` asserts truth; both report expected-vs-actual
+# diagnostics on failure.  A target whose assertions all hold reports PASS.
+{ import: "music.eu" }
+
+` "`triple?(xs)` — does `xs` have exactly three elements?"
+triple?(xs): (xs count) = 3
+
+` "`quad?(xs)` — does `xs` have exactly four elements?"
+quad?(xs): (xs count) = 4
+
+` "`nonempty-str?(s)` — is `s` a non-empty string?"
+nonempty-str?(s): (s str.len) > 0
+
+` "`triad-name-at(d)` — triad name at diatonic degree `d` of C major (sharp spelling)."
+triad-name-at(d): chord-name(:sharp, triad(:major, 60, d))
+
+` "`seventh-name-at(d)` — seventh-chord name at diatonic degree `d` of C major."
+seventh-name-at(d): chord-name(:sharp, seventh(:major, 60, d))
+
+` { target: :test-scales
+    doc: "Interval patterns expand to the right offsets, including the jazz scales." }
+test-scales: {
+  major-intervals: scale-intervals(:major) //= [0, 2, 4, 5, 7, 9, 11]
+  dorian-intervals: scale-intervals(:dorian) //= [0, 2, 3, 5, 7, 9, 10]
+  c-major-notes: scale-notes(:major, 60) //= [60, 62, 64, 65, 67, 69, 71]
+  altered: scale-intervals(:altered) //= [0, 1, 3, 4, 6, 8, 10]
+  lydian-dominant: scale-intervals(:lydian-dominant) //= [0, 2, 4, 6, 7, 9, 10]
+  messiaen-3: scale-intervals(:messiaen-3) //= [0, 2, 3, 4, 6, 7, 8, 10, 11]
+}
+
+` { target: :test-pitch
+    doc: "Pitch class, octave and note naming are consistent (C4 = MIDI 60)." }
+test-pitch: {
+  pclass: 60 pitch-class //= 0
+  octave-mid: 60 octave-of //= 4
+  octave-up: 72 octave-of //= 5
+  name-c: note-name(:sharp, 60) //= "C4"
+  name-sharp: note-name(:sharp, 61) //= "C#4"
+  name-flat: note-name(:flat, 61) //= "Db4"
+}
+
+` { target: :test-triads
+    doc: "Diatonic triads of C major have the textbook qualities and names." }
+test-triads: {
+  qualities: diatonic-triads(:major, 60) map(chord-quality)
+    //= [:major, :minor, :minor, :major, :major, :minor, :diminished]
+  names: range(0, 7) map(triad-name-at)
+    //= ["C", "Dm", "Em", "F", "G", "Am", "Bdim"]
+}
+
+` { target: :test-sevenths
+    doc: "Diatonic seventh chords of C major give the jazz vocabulary." }
+test-sevenths: {
+  qualities: diatonic-sevenths(:major, 60) map(chord-quality)
+    //= [:major-7, :minor-7, :minor-7, :major-7, :dominant-7, :minor-7, :half-diminished-7]
+  names: range(0, 7) map(seventh-name-at)
+    //= ["Cmaj7", "Dm7", "Em7", "Fmaj7", "G7", "Am7", "Bm7b5"]
+  g7-notes: seventh(:major, 60, 4) //= [67, 71, 74, 77]
+}
+
+` { target: :test-progression
+    doc: "The jazz ii7–V7–Imaj7 in C major resolves to Dm7, G7, Cmaj7." }
+test-progression: {
+  two: chord-name(:sharp, seventh(:major, 60, 1)) //= "Dm7"
+  five: chord-name(:sharp, seventh(:major, 60, 4)) //= "G7"
+  one: chord-name(:sharp, seventh(:major, 60, 0)) //= "Cmaj7"
+}
+
+# Sample renders built directly from the library (independent of the showcase).
+` :suppress
+sample-abc: abc.tune(
+  { index: 1, title: "scale", meter: "4/4", unit: "1/4", key: "C" },
+  [scale-notes(:major, 60) map(abc.note(:sharp)) abc.bars])
+
+` :suppress
+sample-ly-music: scale-notes(:major, 60) map(ly.note(:sharp)) str.join-on(" ")
+
+` :suppress
+sample-ly: ly.score(
+  { title: "scale", tonic: "c", mode: "\major", time: "4/4" }, sample-ly-music)
+
+` { target: :test-render
+    doc: "Integrity: each renderer produces non-empty output with the expected anchors." }
+test-render: {
+  abc-header: sample-abc str.contains?("X:1") //!
+  abc-key: sample-abc str.contains?("K:C") //!
+  abc-nonempty: (sample-abc str.len) > 0 //!
+  ly-score: sample-ly str.contains?("score") //!
+  ly-key: sample-ly str.contains?("key c") //!
+  ly-nonempty: (sample-ly str.len) > 0 //!
+}
+
+` { target: :test-invariant
+    doc: "Structural invariants: triads have three notes, sevenths four; scale notes name cleanly." }
+test-invariant: {
+  triads-are-triads: diatonic-triads(:major, 60) all(triple?) //!
+  sevenths-are-quads: diatonic-sevenths(:major, 60) all(quad?) //!
+  names-nonempty: scale-notes(:major, 60) map(note-name(:sharp)) all(nonempty-str?) //!
+}

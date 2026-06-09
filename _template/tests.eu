@@ -1,0 +1,3 @@
+{ import: "project.eu" }
+` { target: :test-template }
+test: { RESULT: (total = 3) then(:PASS, :FAIL) }

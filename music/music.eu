@@ -1,0 +1,271 @@
+# music.eu — a compact music-theory model rendered to ABC and LilyPond.
+#
+# The recurring grove shape: a tiny declarative model (interval patterns,
+# a tonic, a mode) is expanded into verbose, interlinked notation that must
+# stay internally consistent.
+#
+# Representation:
+#   * A pitch is a MIDI note number (middle C = C4 = 60).
+#   * A pitch class is 0..11 (C=0, C#=1, ... B=11).
+#   * A scale is the running sum of an interval pattern.
+#   * A chord is thirds stacked on a scale degree (triads and sevenths).
+#   * A progression picks degrees from the diatonic chords.
+#
+# Two text renderers share the one model, each in its own namespace: `abc`
+# and `ly` (LilyPond).
+
+# Type aliases for the renderer header options (gives `eu check` / LSP support
+# on the `opts` fields).
+{ types: {
+    AbcOpts: "{{index: number, title: string, meter: string, unit: string, key: string}}"
+    LyOpts: "{{title: string, tonic: string, mode: string, time: string}}"
+  } }
+
+# ============================================================================
+# Pitch
+# ============================================================================
+
+` "`pitch-class(m)` — pitch class (0..11) of MIDI note `m`."
+pitch-class(m): m % 12
+
+` "`octave-of(m)` — octave number of MIDI note `m` (middle C, 60, is octave 4)."
+octave-of(m): m / 12 - 1
+
+` :suppress
+sharp-names: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+` :suppress
+flat-names: ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+
+` "`pc-name(spelling, pc)` — name of pitch class `pc` spelled with `:sharp` or `:flat`."
+pc-name(spelling, pc): (spelling = :flat) then(flat-names, sharp-names) nth(pc)
+
+` "`note-name(spelling, m)` — name with octave of MIDI note `m`, e.g. `C4`."
+note-name(spelling, m): {
+  nm: pc-name(spelling, m pitch-class)
+  oc: m octave-of
+}.("{nm}{oc}")
+
+# ============================================================================
+# Scales
+# ============================================================================
+
+` { doc: "Interval patterns (semitone steps) for the supported modes."
+    export: :suppress }
+scale-patterns: {
+  # The diatonic modes and the minor scales.
+  major:             [2, 2, 1, 2, 2, 2, 1]
+  natural-minor:     [2, 1, 2, 2, 1, 2, 2]
+  harmonic-minor:    [2, 1, 2, 2, 1, 3, 1]
+  melodic-minor:     [2, 1, 2, 2, 2, 2, 1]
+  dorian:            [2, 1, 2, 2, 2, 1, 2]
+  phrygian:          [1, 2, 2, 2, 1, 2, 2]
+  lydian:            [2, 2, 2, 1, 2, 2, 1]
+  mixolydian:        [2, 2, 1, 2, 2, 1, 2]
+  locrian:           [1, 2, 2, 1, 2, 2, 2]
+  # Modes of the melodic minor — the staple jazz scales.
+  dorian-flat-2:     [1, 2, 2, 2, 2, 1, 2]
+  lydian-augmented:  [2, 2, 2, 2, 1, 2, 1]
+  lydian-dominant:   [2, 2, 2, 1, 2, 1, 2]
+  mixolydian-flat-6: [2, 2, 1, 2, 1, 2, 2]
+  half-diminished:   [2, 1, 2, 1, 2, 2, 2]
+  altered:           [1, 2, 1, 2, 2, 2, 2]
+  # Messiaen's third mode of limited transposition (tone–semitone–semitone).
+  messiaen-3:        [2, 1, 1, 2, 1, 1, 2, 1, 1]
+}
+
+` "`scale-intervals(mode)` — semitone offsets of each degree from the tonic, e.g. `:major` → `[0,2,4,5,7,9,11]`."
+scale-intervals(mode): {
+  steps: scale-patterns lookup(mode)
+}.(scanl(+, 0, steps) take(steps count))
+
+` "`scale-notes(mode, tonic)` — ascending MIDI notes of one octave of `mode` rooted at MIDI `tonic`."
+scale-notes(mode, tonic): scale-intervals(mode) map(+ tonic)
+
+# ============================================================================
+# Chords
+# ============================================================================
+
+` "`degree-note(mode, tonic, degree)` — MIDI note at diatonic `degree` (0-based; may exceed 6 to wrap into higher octaves)."
+degree-note(mode, tonic, degree): {
+  ivals: scale-intervals(mode)
+  n: ivals count
+}.(tonic + 12 * (degree / n) + (ivals nth(degree % n)))
+
+` "`chord-tones(mode, tonic, degree, size)` — `size` notes stacked in thirds on `degree` (3 = triad, 4 = seventh)."
+chord-tones(mode, tonic, degree, size): {
+  at(o): degree-note(mode, tonic, degree + o)
+}.(range(0, size) map(* 2) map(at))
+
+` "`triad(mode, tonic, degree)` — diatonic triad (three MIDI notes) on `degree`."
+triad(mode, tonic, degree): chord-tones(mode, tonic, degree, 3)
+
+` "`seventh(mode, tonic, degree)` — diatonic seventh chord (four MIDI notes) on `degree`."
+seventh(mode, tonic, degree): chord-tones(mode, tonic, degree, 4)
+
+` "`diatonic-triads(mode, tonic)` — the seven diatonic triads of `mode`."
+diatonic-triads(mode, tonic): range(0, 7) map(triad(mode, tonic))
+
+` "`diatonic-sevenths(mode, tonic)` — the seven diatonic seventh chords of `mode`."
+diatonic-sevenths(mode, tonic): range(0, 7) map(seventh(mode, tonic))
+
+` { doc: "Recognised chord qualities, keyed by symbol: the intervals above the root, a name suffix, and the underlying triad."
+    export: :suppress }
+chord-qualities: {
+  major:             { intervals: [4, 7],     suffix: "",      triad: :major }
+  minor:             { intervals: [3, 7],     suffix: "m",     triad: :minor }
+  diminished:        { intervals: [3, 6],     suffix: "dim",   triad: :diminished }
+  augmented:         { intervals: [4, 8],     suffix: "aug",   triad: :augmented }
+  major-7:           { intervals: [4, 7, 11], suffix: "maj7",  triad: :major }
+  dominant-7:        { intervals: [4, 7, 10], suffix: "7",     triad: :major }
+  minor-7:           { intervals: [3, 7, 10], suffix: "m7",    triad: :minor }
+  half-diminished-7: { intervals: [3, 6, 10], suffix: "m7b5",  triad: :diminished }
+  diminished-7:      { intervals: [3, 6, 9],  suffix: "dim7",  triad: :diminished }
+  minor-major-7:     { intervals: [3, 7, 11], suffix: "mMaj7", triad: :minor }
+}
+
+` "`chord-intervals(notes)` — semitone intervals of each chord tone above the root."
+chord-intervals(notes): {
+  root: notes head
+  rel(n): n - root
+}.(notes tail map(rel))
+
+` "`chord-quality(notes)` — symbol naming the chord (`:major-7`, `:half-diminished-7`, ...) or `:unknown`."
+chord-quality(notes): {
+  ivals: chord-intervals(notes)
+  same?(pair): (pair second).intervals = ivals
+  found: chord-qualities elements filter(same?)
+}.(found nil? then(:unknown, found head first))
+
+` :suppress
+unknown-quality: { suffix: "?", triad: :unknown }
+
+` "`quality-suffix(quality)` — chord-name suffix for a quality symbol (`m`, `maj7`, `m7b5`, ...)."
+quality-suffix(quality): (chord-qualities lookup-or(quality, unknown-quality)).suffix
+
+` "`triad-base(quality)` — the underlying triad (`:major`/`:minor`/`:diminished`/`:augmented`) of any quality."
+triad-base(quality): (chord-qualities lookup-or(quality, unknown-quality)).triad
+
+` :suppress
+roman-numerals: ["I", "II", "III", "IV", "V", "VI", "VII"]
+
+` "`roman(degree, quality)` — Roman-numeral label cased by the chord's underlying triad (`vii°`, `IV`, ...)."
+roman(degree, quality): {
+  base: roman-numerals nth(degree)
+  lower: base str.to-lower
+}.(cond[
+  triad-base(quality) = :minor      => lower,
+  triad-base(quality) = :diminished => "{lower}°",
+  triad-base(quality) = :augmented  => "{base}+",
+  base
+])
+
+` "`chord-name(spelling, notes)` — short chord name, e.g. `Dm7`, `Cmaj7`, `Bm7b5`."
+chord-name(spelling, notes): {
+  root: pc-name(spelling, notes head pitch-class)
+  suffix: quality-suffix(chord-quality(notes))
+}.("{root}{suffix}")
+
+# ============================================================================
+# Shared rendering helpers
+# ============================================================================
+
+` :suppress
+repeat-str(s, n): repeat(s) take(n) str.join-on("")
+
+` :suppress
+dq: c"\""
+
+# ============================================================================
+# ABC notation renderer (`abc` namespace)
+# ============================================================================
+#
+# ABC pitch: uppercase C-B is the octave from middle C up (C4-B4), lowercase
+# c-b the octave above (C5-B5); "," lowers and "'" raises an octave.  An
+# accidental ("^" sharp, "_" flat) precedes the letter.
+
+` { doc: "ABC notation renderer." export: :suppress }
+abc: {
+  # Per pitch class: a [letter, accidental] pair, mapped into a { l, a } block.
+  sharp: [
+    ["C", ""], ["C", "^"], ["D", ""], ["D", "^"], ["E", ""], ["F", ""],
+    ["F", "^"], ["G", ""], ["G", "^"], ["A", ""], ["A", "^"], ["B", ""]
+  ] map({ l: • a: • } uncurry)
+
+  flat: [
+    ["C", ""], ["D", "_"], ["D", ""], ["E", "_"], ["E", ""], ["F", ""],
+    ["G", "_"], ["G", ""], ["A", "_"], ["A", ""], ["B", "_"], ["B", ""]
+  ] map({ l: • a: • } uncurry)
+
+  ` "`abc.note(spelling, m)` — single ABC note token for MIDI note `m`."
+  note(spelling, m): {
+    s: (spelling = :flat) then(flat, sharp) nth(m pitch-class)
+    oct: m octave-of
+    up: oct <= 4
+    letter: up then(s.l, s.l str.to-lower)
+    marks: up then(repeat-str(",", 4 - oct), repeat-str("'", oct - 5))
+  }.("{s.a}{letter}{marks}")
+
+  ` "`abc.chord(spelling, notes)` — ABC chord token, e.g. `[CEG]`."
+  chord(spelling, notes): {
+    body: notes map(note(spelling)) str.join-on("")
+  }.("[{body}]")
+
+  ` "`abc.bars(tokens)` — join note tokens into bars of four beats separated by `|`."
+  bars(tokens): tokens partition-all(4) map(str.join-on(" ")) str.join-on(" | ")
+
+  ` { doc: "`abc.tune(opts, lines)` — assemble a full ABC tune from header `opts` and body `lines`."
+      type: "AbcOpts -> [string] -> string" }
+  tune(opts, lines): ([
+    "X:{opts.index}",
+    "T:{opts.title}",
+    "M:{opts.meter}",
+    "L:{opts.unit}",
+    "K:{opts.key}"
+  ] ++ lines) str.join-on(c"\n")
+}
+
+# ============================================================================
+# LilyPond renderer (`ly` namespace)
+# ============================================================================
+#
+# LilyPond absolute octaves: bare `c` is C3; each "'" raises and "," lowers an
+# octave, so middle C (C4) is `c'`.  Sharps add "is", flats "es".
+
+` { doc: "LilyPond renderer." export: :suppress }
+ly: {
+  sharp: ["c", "cis", "d", "dis", "e", "f", "fis", "g", "gis", "a", "ais", "b"]
+  flat: ["c", "des", "d", "ees", "e", "f", "ges", "g", "aes", "a", "bes", "b"]
+
+  ` "`ly.note(spelling, m)` — single LilyPond pitch token (no duration) for MIDI note `m`."
+  note(spelling, m): {
+    name: (spelling = :flat) then(flat, sharp) nth(m pitch-class)
+    oct: m octave-of
+    marks: (oct >= 3) then(repeat-str("'", oct - 3), repeat-str(",", 3 - oct))
+  }.("{name}{marks}")
+
+  ` "`ly.chord(spelling, notes)` — LilyPond chord token, e.g. `<c' e' g'>4`."
+  chord(spelling, notes): {
+    body: notes map(note(spelling)) str.join-on(" ")
+  }.("<{body}>4")
+
+  ` { doc: "`ly.score(opts, music)` — a complete LilyPond score from header `opts` and a `music` string."
+      type: "LyOpts -> string -> string" }
+  score(opts, music): [
+    "\version {dq}2.24.0{dq}",
+    "\header {{ title = {dq}{opts.title}{dq} }}",
+    "\score {{",
+    "  \new Staff {{",
+    "    \clef treble",
+    "    \key {opts.tonic} {opts.mode}",
+    "    \time {opts.time}",
+    "    {music}",
+    "  }}",
+    "  \layout {{ }}",
+    "}}"
+  ] str.join-on(c"\n")
+}
+
+# This file is a pure library — functions only, no targets.  See
+# `examples/showcase.eu` for a runnable demonstration, and `tests.eu` for the
+# invariants.
