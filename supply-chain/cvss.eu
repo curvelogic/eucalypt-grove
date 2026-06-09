@@ -1,0 +1,213 @@
+# cvss.eu — CVSS v3.1 scoring (base, temporal, environmental) and severity.
+#
+# The grove shape, as a calculator: a short, brittle vector string
+# (`CVSS:3.1/AV:N/AC:L/...`) is expanded into computed base / temporal /
+# environmental scores and a qualitative severity — the arithmetic people
+# otherwise trust an online calculator for, here as a reviewable model.
+#
+# Implements the CVSS v3.1 specification (FIRST.org). Pitches are exact
+# (`÷`, real `^`); `roundup` is the spec's float-safe one-decimal round-up.
+
+# ============================================================================
+# Metric weight tables
+# ============================================================================
+
+` :suppress
+av-weight: { N: 0.85, A: 0.62, L: 0.55, P: 0.20 }
+
+` :suppress
+ac-weight: { L: 0.77, H: 0.44 }
+
+` :suppress
+ui-weight: { N: 0.85, R: 0.62 }
+
+` :suppress
+cia-weight: { H: 0.56, L: 0.22, N: 0.0 }
+
+# Privileges Required depends on Scope.
+` :suppress
+pr-unchanged: { N: 0.85, L: 0.62, H: 0.27 }
+
+` :suppress
+pr-changed: { N: 0.85, L: 0.68, H: 0.50 }
+
+# Temporal metrics (absent ⇒ Not Defined ⇒ 1.0).
+` :suppress
+e-weight: { X: 1.0, H: 1.0, F: 0.97, P: 0.94, U: 0.91 }
+
+` :suppress
+rl-weight: { X: 1.0, U: 1.0, W: 0.97, T: 0.96, O: 0.95 }
+
+` :suppress
+rc-weight: { X: 1.0, C: 1.0, R: 0.96, U: 0.92 }
+
+# Security Requirements (CR / IR / AR).
+` :suppress
+req-weight: { X: 1.0, H: 1.5, M: 1.0, L: 0.5 }
+
+# ============================================================================
+# Helpers
+# ============================================================================
+
+` "`roundup(x)` — the CVSS v3.1 float-safe round-up to one decimal place."
+roundup(x): {
+  n: ((x * 100000) + 0.5) floor
+  whole: (n ÷ 10000) floor
+}.(((n % 10000) = 0) then(n ÷ 100000, (whole + 1) ÷ 10))
+
+` "`parse-vector(s)` — parse a `CVSS:3.1/AV:N/...` string into a block `{{ AV: :N, ... }}`."
+parse-vector(s): {
+  metric(p): { kv: p str.split-on("[:]") }.([(kv first) sym, (kv second) sym])
+}.(s str.split-on("/") drop(1) map(metric) block)
+
+# Effective code for a modified metric `mkey`, falling back to base `bkey`.
+` :suppress
+eff(v, mkey, bkey): {
+  mc: v lookup-or(mkey, :X)
+}.((mc = :X) then(v lookup-or(bkey, :X), mc))
+
+# ============================================================================
+# Base score
+# ============================================================================
+
+` :suppress
+w-av(v): av-weight lookup(v.AV)
+
+` :suppress
+w-ac(v): ac-weight lookup(v.AC)
+
+` :suppress
+w-ui(v): ui-weight lookup(v.UI)
+
+` :suppress
+w-pr(v): (v.S = :C) then(pr-changed, pr-unchanged) lookup(v.PR)
+
+` :suppress
+w-imp(code): cia-weight lookup(code)
+
+` "`iss(v)` — Impact Sub-Score (the base C/I/A impact)."
+iss(v): 1 - ((1 - w-imp(v.C)) * (1 - w-imp(v.I)) * (1 - w-imp(v.A)))
+
+` "`exploitability(v)` — the base exploitability sub-score."
+exploitability(v): 8.22 * w-av(v) * w-ac(v) * w-pr(v) * w-ui(v)
+
+` "`impact(v)` — the base impact sub-score (depends on Scope)."
+impact(v): {
+  s: iss(v)
+}.((v.S = :C) then(7.52 * (s - 0.029) - 3.25 * ((s - 0.02) ^ 15), 6.42 * s))
+
+` "`base-score(v)` — the CVSS v3.1 base score (0.0–10.0)."
+base-score(v): {
+  i: impact(v)
+  x: exploitability(v)
+}.((i <= 0) then(
+  0.0,
+  (v.S = :C) then(roundup(min(1.08 * (i + x), 10)), roundup(min(i + x, 10)))))
+
+# ============================================================================
+# Temporal score
+# ============================================================================
+
+` :suppress
+w-e(v): e-weight lookup-or(v lookup-or(:E, :X), 1.0)
+
+` :suppress
+w-rl(v): rl-weight lookup-or(v lookup-or(:RL, :X), 1.0)
+
+` :suppress
+w-rc(v): rc-weight lookup-or(v lookup-or(:RC, :X), 1.0)
+
+` "`temporal-score(v)` — base score modified by Exploit Maturity / Remediation / Confidence."
+temporal-score(v): roundup((base-score(v) * w-e(v)) * (w-rl(v) * w-rc(v)))
+
+# ============================================================================
+# Environmental score
+# ============================================================================
+
+` :suppress
+m-scope(v): eff(v, :MS, :S)
+
+` :suppress
+w-cr(v): req-weight lookup-or(v lookup-or(:CR, :X), 1.0)
+
+` :suppress
+w-ir(v): req-weight lookup-or(v lookup-or(:IR, :X), 1.0)
+
+` :suppress
+w-ar(v): req-weight lookup-or(v lookup-or(:AR, :X), 1.0)
+
+` :suppress
+w-mav(v): av-weight lookup(eff(v, :MAV, :AV))
+
+` :suppress
+w-mac(v): ac-weight lookup(eff(v, :MAC, :AC))
+
+` :suppress
+w-mui(v): ui-weight lookup(eff(v, :MUI, :UI))
+
+` :suppress
+w-mpr(v): (m-scope(v) = :C) then(pr-changed, pr-unchanged) lookup(eff(v, :MPR, :PR))
+
+` :suppress
+w-mc(v): cia-weight lookup(eff(v, :MC, :C))
+
+` :suppress
+w-mi(v): cia-weight lookup(eff(v, :MI, :I))
+
+` :suppress
+w-ma(v): cia-weight lookup(eff(v, :MA, :A))
+
+` "`miss(v)` — Modified Impact Sub-Score, weighted by the security requirements."
+miss(v): min(
+  1 - (((1 - (w-mc(v) * w-cr(v))) * (1 - (w-mi(v) * w-ir(v)))) * (1 - (w-ma(v) * w-ar(v)))),
+  0.915)
+
+` "`mod-impact(v)` — the modified impact sub-score (depends on Modified Scope)."
+mod-impact(v): {
+  m: miss(v)
+}.((m-scope(v) = :C) then(
+  7.52 * (m - 0.029) - 3.25 * (((m * 0.9731) - 0.02) ^ 13),
+  6.42 * m))
+
+` :suppress
+mod-exploit(v): 8.22 * w-mav(v) * w-mac(v) * w-mpr(v) * w-mui(v)
+
+` "`environmental-score(v)` — base recomputed with modified metrics, then temporal factors."
+environmental-score(v): {
+  mi: mod-impact(v)
+  mx: mod-exploit(v)
+  tmul: (w-e(v) * w-rl(v)) * w-rc(v)
+}.((mi <= 0) then(
+  0.0,
+  (m-scope(v) = :C) then(
+    roundup(roundup(min(1.08 * (mi + mx), 10)) * tmul),
+    roundup(roundup(min(mi + mx, 10)) * tmul))))
+
+# ============================================================================
+# Severity and the public entry point
+# ============================================================================
+
+` "`severity(score)` — the CVSS v3.1 qualitative rating for a numeric score."
+severity(score): cond[
+  score < 0.1 => :none,
+  score < 4.0 => :low,
+  score < 7.0 => :medium,
+  score < 9.0 => :high,
+  :critical
+]
+
+` "`score(vec-str)` — parse and score a CVSS v3.1 vector, returning all three scores and severity."
+score(vec-str): {
+  v: parse-vector(vec-str)
+  b: base-score(v)
+  sev: severity(b)
+}.({
+  vector: vec-str
+  base: b
+  temporal: temporal-score(v)
+  environmental: environmental-score(v)
+  severity: sev
+})
+
+# Library only — see `examples/triage.eu` for a worked report and `tests.eu`
+# for scores checked against the official FIRST calculator.

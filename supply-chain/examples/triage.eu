@@ -1,0 +1,56 @@
+# triage.eu — score a list of findings and rank them for remediation.
+#
+#   eu examples/triage.eu             # the ranked findings as data (YAML)
+#   eu -t report examples/triage.eu   # a markdown triage table
+#
+# The findings are well-known CVEs carrying representative CVSS v3.1 base
+# metrics; the temporal and environmental metrics (E/RL/RC, CR, M*) are
+# illustrative per-organisation context, showing how the *same* CVE re-scores
+# in your environment.
+{ import: "../cvss.eu" }
+
+` :suppress
+findings: [
+  { cve: "CVE-2021-44228"
+    component: "log4j-core 2.14.1"
+    note: "Log4Shell — remote code execution"
+    vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H" },
+  { cve: "CVE-2022-22965"
+    component: "spring-beans 5.3.17"
+    note: "Spring4Shell — official fix shipped, so temporally lower"
+    vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C" },
+  { cve: "CVE-2014-0160"
+    component: "openssl 1.0.1f"
+    note: "Heartbleed — guards a secrets store, so confidentiality is critical"
+    vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N/CR:H" },
+  { cve: "CVE-2019-11358"
+    component: "jquery 3.3.1"
+    note: "Prototype pollution — internal-only service, not network-reachable"
+    vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:L/MAV:A" },
+  { cve: "CVE-2020-8203"
+    component: "lodash 4.17.15"
+    note: "Prototype pollution — low base, no environmental change"
+    vector: "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:N/I:H/A:N" }
+]
+
+# Merge each finding with its computed scores, then rank by the
+# environmental (per-org) score, highest risk first.
+` "Score a finding by merging its CVSS scores into it."
+scored(f): f << score(f.vector)
+
+` :suppress
+ranked: findings map(scored) sort-by-num(_.environmental) reverse
+
+` { target: :main
+    doc: "Findings scored and ranked by environmental (per-org) CVSS score." }
+triage: ranked
+
+` "One markdown table row for a scored finding."
+report-row(f): "| {f.cve} | {f.component} | {f.base} | {f.environmental} | {f.severity} |"
+
+` { target: :report format: :text
+    doc: "A markdown triage table, ranked by environmental score." }
+report: ([
+  "| CVE | Component | Base | Env | Base severity |",
+  "| --- | --------- | ---- | --- | ------------- |"
+] ++ (ranked map(report-row))) str.join-on(c"\n")
