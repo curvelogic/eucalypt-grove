@@ -43,6 +43,8 @@ test-environmental: {
   modified-impact-up: env-of("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L/MC:H/MI:H/MA:H") //= 9.8
   modified-exploit-down: env-of("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/MAV:P/MAC:H") //= 6.4
   requirement-high: env-of("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N/CR:H") //= 9.3
+  # An explicit `:X` (Not Defined) must fall back to the base metric, not stick.
+  explicit-not-defined: env-of("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/MAV:X") //= 9.8
 }
 
 ` { target: :test-severity

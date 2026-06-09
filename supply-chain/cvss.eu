@@ -50,8 +50,11 @@ roundup(x): {
   n: ((x * 100000) + 0.5) floor
 }.((n % 10000) = 0 then(n ÷ 100000, ((n / 10000) + 1) ÷ 10))
 
-` "`parse-vector(s)` — parse a `CVSS:3.1/AV:N/...` string into a block `{{ AV: :N, ... }}`."
-parse-vector(s): s str.split-on("/") drop(1) map(str.split-on("[:]") ; map(sym)) block
+` "`not-x?(pair)` — is a `[key, value]` metric pair defined (its value is not `:X`)?"
+not-x?(pair): (pair second) != :X
+
+` "`parse-vector(s)` — parse a `CVSS:3.1/AV:N/...` string into `{{ AV: :N, ... }}`, dropping Not-Defined (`:X`) metrics."
+parse-vector(s): s str.split-on("/") drop(1) map(str.split-on("[:]") ; map(sym)) filter(not-x?) block
 
 ` "`base-score(v)` — the CVSS v3.1 base score (0.0–10.0) of a parsed vector."
 base-score(v): {
@@ -80,21 +83,18 @@ temporal-score(v): {
 
 ` "`environmental-score(v)` — the base recomputed with modified metrics, then temporal factors."
 environmental-score(v): {
-  ` "Effective code for a modified metric `mkey`, falling back to base `bkey`."
-  eff(mkey, bkey): {
-    mc: v lookup-or(mkey, :X)
-  }.(mc = :X then(v lookup-or(bkey, :X), mc))
-  changed: eff(:MS, :S) = :C
+  # Modified metrics fall back to their base metric (`:X` already dropped at parse).
+  changed: (v lookup-alts([:MS, :S], :X)) = :C
   cr: req-weight lookup-or(v lookup-or(:CR, :X), 1.0)
   ir: req-weight lookup-or(v lookup-or(:IR, :X), 1.0)
   ar: req-weight lookup-or(v lookup-or(:AR, :X), 1.0)
-  mav: av-weight lookup(eff(:MAV, :AV))
-  mac: ac-weight lookup(eff(:MAC, :AC))
-  mui: ui-weight lookup(eff(:MUI, :UI))
-  mpr: changed then(pr-changed, pr-unchanged) lookup(eff(:MPR, :PR))
-  mc: cia-weight lookup(eff(:MC, :C))
-  mi: cia-weight lookup(eff(:MI, :I))
-  ma: cia-weight lookup(eff(:MA, :A))
+  mav: av-weight lookup(v lookup-alts([:MAV, :AV], :X))
+  mac: ac-weight lookup(v lookup-alts([:MAC, :AC], :X))
+  mui: ui-weight lookup(v lookup-alts([:MUI, :UI], :X))
+  mpr: changed then(pr-changed, pr-unchanged) lookup(v lookup-alts([:MPR, :PR], :X))
+  mc: cia-weight lookup(v lookup-alts([:MC, :C], :X))
+  mi: cia-weight lookup(v lookup-alts([:MI, :I], :X))
+  ma: cia-weight lookup(v lookup-alts([:MA, :A], :X))
   e: e-weight lookup-or(v lookup-or(:E, :X), 1.0)
   rl: rl-weight lookup-or(v lookup-or(:RL, :X), 1.0)
   rc: rc-weight lookup-or(v lookup-or(:RC, :X), 1.0)
