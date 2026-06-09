@@ -5,11 +5,13 @@ follows. The full vision and roadmap live in [`PLAN.md`](PLAN.md).
 
 ## Before writing eucalypt
 
-Read these in the [eucalypt repo](https://github.com/curvelogic/eucalypt) first — the
-precedence and prelude traps catch everyone:
+Eucalypt makes a few deliberate choices that are unusual coming from other
+languages — notably very low-precedence catenation, metadata via backtick, and
+floor division on `/`. They are reasoned, not traps, but reading these first
+saves surprises:
 
 - `docs/reference/agent-reference.md` — dense syntax / prelude reference
-- `docs/appendices/syntax-gotchas.md` — precedence and syntax traps
+- `docs/appendices/syntax-gotchas.md` — the unusual precedence and syntax choices
 - `docs/eucalypt-style.md` — idiomatic patterns
 
 ## Project layout
