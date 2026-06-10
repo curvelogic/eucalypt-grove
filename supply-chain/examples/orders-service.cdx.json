@@ -1,0 +1,141 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "pkg:maven/org.apache.logging.log4j/log4j-core@2.17.1",
+      "group": "org.apache.logging.log4j",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0d5e6f5b83fc786dc65d5c11c2d7e6bfc96d1a028e1c4a44be8f163ff2ddbba4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "log4j-core",
+      "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.17.1",
+      "type": "library",
+      "version": "2.17.1"
+    },
+    {
+      "bom-ref": "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.13.4.2",
+      "group": "com.fasterxml.jackson.core",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "63fce268308a0cc2a61c1351918d1584dd8d00f08823eaafe31522d84caa0bca"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "jackson-databind",
+      "purl": "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.13.4.2",
+      "type": "library",
+      "version": "2.13.4.2"
+    },
+    {
+      "bom-ref": "pkg:maven/org.springframework/spring-core@5.3.21",
+      "group": "org.springframework",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2ce0af7ad173cac252d19e0dffbf04ffa057c55bc94e4110e727631c374df482"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "spring-core",
+      "purl": "pkg:maven/org.springframework/spring-core@5.3.21",
+      "type": "library",
+      "version": "5.3.21"
+    },
+    {
+      "bom-ref": "pkg:npm/lodash@4.17.21",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "adaac4144887ebc2c1b682380ff385210f681fc58b4bc1ef3986148cf8dcd28a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "lodash",
+      "purl": "pkg:npm/lodash@4.17.21",
+      "type": "library",
+      "version": "4.17.21"
+    },
+    {
+      "bom-ref": "pkg:npm/express@4.18.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6a8f65878b3ac34fcd9207d98e3401577dfa8a8f05385f26237468ca21cbff06"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "express",
+      "purl": "pkg:npm/express@4.18.2",
+      "type": "library",
+      "version": "4.18.2"
+    }
+  ],
+  "dependencies": [
+    {
+      "dependsOn": [
+        "pkg:maven/org.apache.logging.log4j/log4j-core@2.17.1",
+        "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.13.4.2",
+        "pkg:maven/org.springframework/spring-core@5.3.21",
+        "pkg:npm/lodash@4.17.21",
+        "pkg:npm/express@4.18.2"
+      ],
+      "ref": "orders-service"
+    }
+  ],
+  "metadata": {
+    "component": {
+      "bom-ref": "orders-service",
+      "name": "orders-service",
+      "type": "application",
+      "version": "2.3.0"
+    },
+    "timestamp": "2026-06-09T12:00:00Z",
+    "tools": {
+      "components": [
+        {
+          "name": "eucalypt-grove-sbom",
+          "type": "application",
+          "version": "0.1.0"
+        }
+      ]
+    }
+  },
+  "serialNumber": "urn:uuid:d79de2a4-9290-e167-71bc-7b617f91302e",
+  "specVersion": "1.6",
+  "version": 1
+}

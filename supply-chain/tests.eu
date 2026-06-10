@@ -1,7 +1,8 @@
-# tests.eu — CVSS v3.1 scores checked against the official FIRST calculator.
+# tests.eu — CVSS v3.1 scores checked against the official FIRST calculator,
+# plus SBOM authoring / merge / emission invariants.
 #
 # Run with: eu test tests.eu
-{ import: "cvss.eu" }
+{ import: ["cvss.eu", "sbom.eu"] }
 
 ` "Base score of a vector string."
 base-of(v): score(v).base
@@ -78,4 +79,78 @@ test-parse: {
 test-invariant: {
   base-in-range: sample-vectors map(base-of) all(in-range?) //!
   env-in-range: sample-vectors map(env-of) all(in-range?) //!
+}
+
+# ----------------------------------------------------------------------------
+# SBOM — authoring, merging and emission
+# ----------------------------------------------------------------------------
+
+# `lodash` appears in both feeds — one with the licence, one with the hash.
+` :suppress
+sbom-a: [
+  component({ ecosystem: :npm name: "lodash" version: "4.17.21" licenses: ["MIT"] }),
+  component({ ecosystem: :maven group: "org.example" name: "lib" version: "1.0" licenses: ["Apache-2.0"] })
+]
+
+` :suppress
+sbom-b: [component({ ecosystem: :npm name: "lodash" version: "4.17.21" hashes: { SHA-256: "deadbeef" } })]
+
+` :suppress
+sbom-merged: merge-boms([sbom-a, sbom-b])
+
+` :suppress
+sbom-meta: { name: "test-app" version: "1.0.0" timestamp: "2026-01-01T00:00:00Z" }
+
+` :suppress
+sbom-cdx: sbom-merged cyclonedx(sbom-meta)
+
+` :suppress
+sbom-spdx: sbom-merged spdx(sbom-meta)
+
+` { target: :test-sbom-purl
+    doc: "Package URLs follow the `pkg:type/group/name@version` grammar." }
+test-sbom-purl: {
+  with-group: purl(:maven, "org.apache.logging.log4j", "log4j-core", "2.17.1") //= "pkg:maven/org.apache.logging.log4j/log4j-core@2.17.1"
+  without-group: purl(:npm, "", "lodash", "4.17.21") //= "pkg:npm/lodash@4.17.21"
+}
+
+` { target: :test-sbom-component
+    doc: "Normalisation computes the purl and defaults the CycloneDX classification." }
+test-sbom-component: {
+  computes-purl: component({ ecosystem: :npm name: "lodash" version: "4.17.21" }).purl //= "pkg:npm/lodash@4.17.21"
+  defaults-type: component({ ecosystem: :npm name: "x" version: "1" }).type //= :library
+}
+
+` { target: :test-sbom-merge
+    doc: "Merging two feeds by purl unions their licences and hashes." }
+test-sbom-merge: {
+  merged-to-two: sbom-merged count //= 2
+  unions-licence: (sbom-merged head).licenses //= ["MIT"]
+  unions-hash: (sbom-merged head).hashes //= { SHA-256: "deadbeef" }
+}
+
+` { target: :test-sbom-cyclonedx
+    doc: "The CycloneDX BOM has the right envelope and a content-addressed, order-independent serial." }
+test-sbom-cyclonedx: {
+  format: sbom-cdx.bomFormat //= "CycloneDX"
+  spec-version: sbom-cdx.specVersion //= "1.6"
+  component-count: sbom-cdx.components count //= 2
+  deterministic-serial: serial-number(sbom-merged) //= serial-number(sbom-merged reverse)
+}
+
+` { target: :test-sbom-spdx
+    doc: "The SPDX document has the right version, a package per component, and de-hyphenated algorithm names." }
+test-sbom-spdx: {
+  spdx-version: sbom-spdx.spdxVersion //= "SPDX-2.3"
+  package-count: sbom-spdx.packages count //= 2
+  describes-count: sbom-spdx.relationships count //= 2
+  alg-dehyphenated: spdx-checksum({ SHA-256: "abc" } elements head).algorithm //= "SHA256"
+}
+
+` { target: :test-sbom-integrity
+    doc: "Integrity: components are identified, purls are unique, and every dependency ref resolves." }
+test-sbom-integrity: {
+  every-identified: every-component-identified?(sbom-merged) //!
+  purls-unique: unique-purls?(sbom-merged) //!
+  deps-resolve: dependencies-resolve?(sbom-cdx) //!
 }

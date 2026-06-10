@@ -1,0 +1,147 @@
+{
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "creationInfo": {
+    "created": "2026-06-09T12:00:00Z",
+    "creators": [
+      "Tool: eucalypt-grove-sbom-0.1.0"
+    ]
+  },
+  "dataLicense": "CC0-1.0",
+  "documentNamespace": "https://grove.example/spdx/orders-service/d79de2a49290e16771bc7b617f91302e80e44718b960844fcd2f092c5b72006e",
+  "name": "orders-service-sbom",
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Package-log4j-core-2.17.1",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0d5e6f5b83fc786dc65d5c11c2d7e6bfc96d1a028e1c4a44be8f163ff2ddbba4"
+        }
+      ],
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:maven/org.apache.logging.log4j/log4j-core@2.17.1",
+          "referenceType": "purl"
+        }
+      ],
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "name": "log4j-core",
+      "versionInfo": "2.17.1"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-jackson-databind-2.13.4.2",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "63fce268308a0cc2a61c1351918d1584dd8d00f08823eaafe31522d84caa0bca"
+        }
+      ],
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.13.4.2",
+          "referenceType": "purl"
+        }
+      ],
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "name": "jackson-databind",
+      "versionInfo": "2.13.4.2"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-spring-core-5.3.21",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2ce0af7ad173cac252d19e0dffbf04ffa057c55bc94e4110e727631c374df482"
+        }
+      ],
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:maven/org.springframework/spring-core@5.3.21",
+          "referenceType": "purl"
+        }
+      ],
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "name": "spring-core",
+      "versionInfo": "5.3.21"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-lodash-4.17.21",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "adaac4144887ebc2c1b682380ff385210f681fc58b4bc1ef3986148cf8dcd28a"
+        }
+      ],
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:npm/lodash@4.17.21",
+          "referenceType": "purl"
+        }
+      ],
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "name": "lodash",
+      "versionInfo": "4.17.21"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-express-4.18.2",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6a8f65878b3ac34fcd9207d98e3401577dfa8a8f05385f26237468ca21cbff06"
+        }
+      ],
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:npm/express@4.18.2",
+          "referenceType": "purl"
+        }
+      ],
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "name": "express",
+      "versionInfo": "4.18.2"
+    }
+  ],
+  "relationships": [
+    {
+      "relatedSpdxElement": "SPDXRef-Package-log4j-core-2.17.1",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-jackson-databind-2.13.4.2",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-spring-core-5.3.21",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-lodash-4.17.21",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-express-4.18.2",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    }
+  ],
+  "spdxVersion": "SPDX-2.3"
+}
