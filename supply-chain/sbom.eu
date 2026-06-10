@@ -39,20 +39,21 @@ merge-pair(a, b): a << b << {
 }
 
 ` "`merge-boms(sources)` — flatten several component lists, group by purl, and merge each group into one canonical component."
-merge-boms(sources): sources concat group-by(_.purl) values map(reduce(merge-pair))
+merge-boms(sources): sources concat
+  group-by(.purl)
+  values
+  map(reduce(merge-pair))
 
 # ============================================================================
 # Deterministic identity (content-addressed)
 # ============================================================================
 
 ` "`content-hash(components)` — a stable SHA-256 over the sorted component purls."
-content-hash(components): components map(_.purl) sort-strs str.join-on("|") str.sha256
-
-` "`uuid-of(hash)` — format a hex hash as a UUID-shaped `8-4-4-4-12` string."
-uuid-of(hash): hash str.replace("^(........)(....)(....)(....)(............).*$", "$1-$2-$3-$4-$5")
+content-hash(components): components map(.purl) sort-strs str.join-on("|") str.sha256
 
 ` "`serial-number(components)` — a deterministic `urn:uuid:` derived from the content hash."
 serial-number(components): {
+  uuid-of(hash): hash str.replace("^(........)(....)(....)(....)(............).*$", "$1-$2-$3-$4-$5")
   id: uuid-of(content-hash(components))
 }.("urn:uuid:{id}")
 
@@ -64,7 +65,7 @@ serial-number(components): {
 cyclonedx(meta, components): {
   comps: components map(cdx-component)
   serial: serial-number(components)
-  deps: [{ ref: meta.name, dependsOn: components map(_.purl) }]
+  deps: [{ ref: meta.name, dependsOn: components map(.purl) }]
 }.({
   bomFormat: "CycloneDX"
   specVersion: "1.6"
@@ -158,11 +159,11 @@ every-component-identified?(components): components all(has(:purl))
 
 ` "`unique-purls?(components)` — no two components share a purl after merge."
 unique-purls?(components): {
-  purls: components map(_.purl)
+  purls: components map(.purl)
 }.((purls set.from-list set.size) = (purls count))
 
 ` "`dependencies-resolve?(bom)` — every `dependsOn` ref in a CycloneDX bom is a component purl."
 dependencies-resolve?(bom): {
-  known: bom.components map(_.purl) set.from-list
+  known: bom.components map(.purl) set.from-list
   in-known?(ref): known set.contains?(ref)
-}.(bom.dependencies mapcat(_.dependsOn) all(in-known?))
+}.(bom.dependencies mapcat(.dependsOn) all(in-known?))
