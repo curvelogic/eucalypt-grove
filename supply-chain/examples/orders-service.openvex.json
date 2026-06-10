@@ -1,0 +1,41 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://grove.example/vex/orders-service/2026-001",
+  "author": "Grove Security",
+  "statements": [
+    {
+      "impact_statement": "log4j-core 2.17.1 ships the Log4Shell fix; JNDI lookups are disabled.",
+      "products": [],
+      "status": "fixed",
+      "vulnerability": {
+        "name": "CVE-2021-44228"
+      }
+    },
+    {
+      "impact_statement": "We never deserialise untrusted input with spring's HTTP invoker.",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "products": [],
+      "status": "not_affected",
+      "vulnerability": {
+        "name": "CVE-2016-1000027"
+      }
+    },
+    {
+      "products": [],
+      "status": "under_investigation",
+      "vulnerability": {
+        "name": "CVE-2022-42003"
+      }
+    },
+    {
+      "action_statement": "Upgrade to express 4.19.2 or later, which fixes the open-redirect.",
+      "products": [],
+      "status": "affected",
+      "vulnerability": {
+        "name": "CVE-2024-29041"
+      }
+    }
+  ],
+  "timestamp": "2026-06-10T12:00:00Z",
+  "version": 1
+}

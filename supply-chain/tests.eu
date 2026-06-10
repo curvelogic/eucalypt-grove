@@ -1,8 +1,8 @@
 # tests.eu — CVSS v3.1 scores checked against the official FIRST calculator,
-# plus SBOM authoring / merge / emission invariants.
+# SBOM authoring / merge / emission invariants, and VEX multi-format rendering.
 #
 # Run with: eu test tests.eu
-{ import: ["cvss.eu", "sbom.eu"] }
+{ import: ["cvss.eu", "sbom.eu", "vex.eu"] }
 
 ` "Base score of a vector string."
 base-of(v): score(v).base
@@ -153,4 +153,65 @@ test-sbom-integrity: {
   every-identified: every-component-identified?(sbom-merged) //!
   purls-unique: unique-purls?(sbom-merged) //!
   deps-resolve: dependencies-resolve?(sbom-cdx) //!
+}
+
+# ----------------------------------------------------------------------------
+# VEX — one triage model, three formats
+# ----------------------------------------------------------------------------
+
+` :suppress
+vex-meta: { id: "https://x/vex/1" title: "t" author: "a" namespace: "https://x" timestamp: "2026-01-01T00:00:00Z" }
+
+# A single not-affected statement — the status that carries a justification, and
+# the clearest case for showing the three formats' incompatible vocabularies.
+` :suppress
+vex-na: { vuln: "CVE-2016-1000027" products: ["pkg:npm/a@1"] status: :not-affected justification: :vulnerable-code-not-in-execute-path impact: "no untrusted deserialisation" }
+
+` :suppress
+vex-components: [component({ ecosystem: :npm name: "a" version: "1" })]
+
+` :suppress
+vex-openvex: [vex-na] openvex(vex-meta)
+` :suppress
+vex-csaf: [vex-na] csaf(vex-meta)
+` :suppress
+vex-cdx: [vex-na] cyclonedx-vex(vex-meta)
+` :suppress
+vex-ov-stmt: (vex-openvex.statements) head
+` :suppress
+vex-cdx-vuln: (vex-cdx.vulnerabilities) head
+` :suppress
+vex-csaf-vuln: (vex-csaf.vulnerabilities) head
+
+` { target: :test-vex-openvex
+    doc: "An OpenVEX document has the JSON-LD envelope and mapped status / justification." }
+test-vex-openvex: {
+  context: vex-openvex lookup(sym("@context")) //= "https://openvex.dev/ns/v0.2.0"
+  version: vex-openvex.version //= 1
+  status: vex-ov-stmt.status //= "not_affected"
+  justification: vex-ov-stmt.justification //= "vulnerable_code_not_in_execute_path"
+}
+
+` { target: :test-vex-formats
+    doc: "The same statement renders to each format's distinct vocabulary." }
+test-vex-formats: {
+  openvex-justification: vex-ov-stmt.justification //= "vulnerable_code_not_in_execute_path"
+  cyclonedx-state: vex-cdx-vuln.analysis.state //= "not_affected"
+  cyclonedx-justification: vex-cdx-vuln.analysis.justification //= "code_not_reachable"
+  csaf-status: vex-csaf-vuln.product_status has(:known_not_affected) //!
+}
+
+` { target: :test-vex-csaf
+    doc: "CSAF assigns product ids and references them in product_status and flags." }
+test-vex-csaf: {
+  category: vex-csaf.document.category //= "csaf_vex"
+  product-assigned: ((vex-csaf.product_tree.full_product_names) head).product_id //= "PROD-0"
+  flag-label: (vex-csaf-vuln.flags head).label //= "vulnerable_code_not_in_execute_path"
+}
+
+` { target: :test-vex-integrity
+    doc: "Integrity: statements must reference real SBOM components; a dangling purl is caught." }
+test-vex-integrity: {
+  resolves: statements-reference?([vex-na], vex-components) //!
+  catches-dangling: statements-reference?([{ vuln: "X" products: ["pkg:npm/ghost@9"] status: :under-investigation }], vex-components) //= false
 }
