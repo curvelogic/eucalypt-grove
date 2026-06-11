@@ -1,0 +1,217 @@
+{ doc: "VEX — Vulnerability Exploitability eXchange — from one triage model.
+
+A scanner says a component *contains* a vulnerable dependency; VEX says whether
+that vulnerability is actually *exploitable in this product*, so teams can
+suppress the noise (most matches are `not_affected`).  The catch is three
+competing formats — OpenVEX, CSAF 2.0 and CycloneDX-VEX — each with its own
+vocabulary for the same few facts.  Here a single canonical triage model
+(`component × CVE × status × justification`) is rendered to all three, and an
+invariant checks every statement references a real SBOM component.
+
+A canonical statement is `{{ vuln, products: [purl], status, justification?,
+impact?, action? }}` where `status` is `:not-affected`, `:affected`, `:fixed` or
+`:under-investigation`, and `justification` (for `:not-affected`) is one of
+`:component-not-present`, `:vulnerable-code-not-present`,
+`:vulnerable-code-not-in-execute-path`, `:vulnerable-code-not-controllable` or
+`:inline-mitigations-exist`."
+  types: {
+    Status: ":not-affected | :affected | :fixed | :under-investigation"
+    Justification: ":component-not-present | :vulnerable-code-not-present | :vulnerable-code-not-in-execute-path | :vulnerable-code-not-controllable | :inline-mitigations-exist"
+    VexStatement: "{{ vuln: string, products: [string], status: Status, .. }}"
+  } }
+
+` { doc: "`not-affected?(s)` — is a statement a `:not-affected` determination (the only status carrying a justification)?"
+    type: "VexStatement -> bool" }
+not-affected?(s): s.status = :not-affected
+
+` { doc: "`product-purls(statements)` — the distinct component purls referenced across all statements, sorted."
+    type: "[VexStatement] -> [string]" }
+product-purls(statements): statements mapcat(.products) set.from-list set.to-list sort-strs
+
+` { doc: "`detail-of(s)` — the human-readable detail for a statement: its `impact`, else its `action`, else null."
+    type: "VexStatement -> (string | null)" }
+detail-of(s): s lookup-alts([:impact, :action], null)
+
+` { doc: "`has-detail?(s)` — does a statement carry an impact or action note?"
+    type: "VexStatement -> bool" }
+has-detail?(s): (s has(:impact)) ∨ (s has(:action))
+
+# ============================================================================
+# OpenVEX v0.2.0  (https://openvex.dev)
+# ============================================================================
+
+` :suppress
+openvex-status: {
+  not-affected: "not_affected"
+  affected: "affected"
+  fixed: "fixed"
+  under-investigation: "under_investigation"
+}
+
+` :suppress
+openvex-justification: {
+  component-not-present: "component_not_present"
+  vulnerable-code-not-present: "vulnerable_code_not_present"
+  vulnerable-code-not-in-execute-path: "vulnerable_code_not_in_execute_path"
+  vulnerable-code-not-controllable: "vulnerable_code_cannot_be_controlled_by_adversary"
+  inline-mitigations-exist: "inline_mitigations_already_exist"
+}
+
+` "`at-id(purl)` — an `@id` object for a purl (the JSON-LD key is built via `sym`, as `@` is not an identifier)."
+at-id(purl): { '@id': purl }
+
+` { doc: "`openvex-statement(s)` — a canonical statement as an OpenVEX statement."
+    type: "VexStatement -> block" }
+openvex-statement(s): {
+  just: not-affected?(s) then({ justification: openvex-justification lookup(s.justification) }, {})
+  imp: s has(:impact) then({ impact_statement: s.impact }, {})
+  act: s has(:action) then({ action_statement: s.action }, {})
+}.({
+  vulnerability: { name: s.vuln }
+  products: s.products map(at-id)
+  status: openvex-status lookup(s.status)
+} just imp act)
+
+` { doc: "`openvex(meta, statements)` — an OpenVEX v0.2.0 document for `meta` `{{ id, author, timestamp }}`; pipeline: `statements openvex(meta)`."
+    type: "block -> [VexStatement] -> block" }
+openvex(meta, statements): {
+  head: { '@context': "https://openvex.dev/ns/v0.2.0", '@id': meta.id }
+  stmts: statements map(openvex-statement)
+}.(head << {
+  author: meta.author
+  timestamp: meta.timestamp
+  version: 1
+  statements: stmts
+})
+
+# ============================================================================
+# CycloneDX 1.6 VEX  (a BOM carrying a `vulnerabilities` array)
+# ============================================================================
+
+` :suppress
+cdx-state: {
+  not-affected: "not_affected"
+  affected: "exploitable"
+  fixed: "resolved"
+  under-investigation: "in_triage"
+}
+
+` :suppress
+cdx-justification: {
+  component-not-present: "code_not_present"
+  vulnerable-code-not-present: "code_not_present"
+  vulnerable-code-not-in-execute-path: "code_not_reachable"
+  vulnerable-code-not-controllable: "protected_at_perimeter"
+  inline-mitigations-exist: "protected_by_mitigating_control"
+}
+
+` "`cdx-affect(purl)` — a CycloneDX `affects` entry referencing a component by purl."
+cdx-affect(purl): { ref: purl }
+
+` { doc: "`cdx-analysis(s)` — the CycloneDX `analysis` object (state, plus justification / detail)."
+    type: "VexStatement -> block" }
+cdx-analysis(s): {
+  just: not-affected?(s) then({ justification: cdx-justification lookup(s.justification) }, {})
+  det: has-detail?(s) then({ detail: detail-of(s) }, {})
+  resp: s has(:action) then({ response: ["update"] }, {})
+}.({ state: cdx-state lookup(s.status) } just det resp)
+
+` { doc: "`cdx-vulnerability(s)` — a canonical statement as a CycloneDX `vulnerabilities` entry."
+    type: "VexStatement -> block" }
+cdx-vulnerability(s): {
+  a: cdx-analysis(s)
+  af: s.products map(cdx-affect)
+}.{ id: s.vuln, analysis: a, affects: af }
+
+` { doc: "`cyclonedx-vex(meta, statements)` — a CycloneDX 1.6 BOM whose `vulnerabilities` carry the triage; pipeline: `statements cyclonedx-vex(meta)`."
+    type: "block -> [VexStatement] -> block" }
+cyclonedx-vex(meta, statements): {
+  vulns: statements map(cdx-vulnerability)
+}.{
+  bomFormat: "CycloneDX"
+  specVersion: "1.6"
+  version: 1
+  metadata: { timestamp: meta.timestamp }
+  vulnerabilities: vulns
+}
+
+# ============================================================================
+# CSAF 2.0 VEX  (https://oasis-open.github.io/csaf-documentation)
+# ============================================================================
+
+` :suppress
+csaf-product-status: {
+  not-affected: "known_not_affected"
+  affected: "known_affected"
+  fixed: "fixed"
+  under-investigation: "under_investigation"
+}
+
+` :suppress
+csaf-justification: {
+  component-not-present: "component_not_present"
+  vulnerable-code-not-present: "vulnerable_code_not_present"
+  vulnerable-code-not-in-execute-path: "vulnerable_code_not_in_execute_path"
+  vulnerable-code-not-controllable: "vulnerable_code_cannot_be_controlled_by_adversary"
+  inline-mitigations-exist: "inline_mitigations_already_exist"
+}
+
+` { doc: "`csaf-pid-pair(ip)` — an `[index, purl]` pair as a `sym(purl)` → `PROD-n` lookup entry."
+    type: "(number, string) -> (symbol, string)" }
+csaf-pid-pair(ip): {
+  n: ip first
+}.[sym(ip second), "PROD-{n}"]
+
+` { doc: "`csaf-full-product(ip)` — an `[index, purl]` pair as a CSAF `full_product_names` entry."
+    type: "(number, string) -> block" }
+csaf-full-product(ip): {
+  n: ip first
+  p: ip second
+}.{ product_id: "PROD-{n}", name: p, product_identification_helper: { purl: p } }
+
+` { doc: "`csaf-vulnerability(pid, s)` — a canonical statement as a CSAF `vulnerabilities` entry (`pid` maps a purl to its product id)."
+    type: "(string -> any) -> VexStatement -> block" }
+csaf-vulnerability(pid, s): {
+  pids: s.products map(pid)
+  prod-status: [[csaf-product-status lookup(s.status) sym, pids]] block
+  flags: not-affected?(s) then({ flags: [{ label: csaf-justification lookup(s.justification), product_ids: pids }] }, {})
+  rems: s has(:action) then({ remediations: [{ category: "vendor_fix", details: s.action, product_ids: pids }] }, {})
+}.({ cve: s.vuln, product_status: prod-status } flags rems)
+
+` { doc: "`csaf(meta, statements)` — a CSAF 2.0 VEX document for `meta` `{{ id, title, author, namespace, timestamp }}`; pipeline: `statements csaf(meta)`."
+    type: "block -> [VexStatement] -> block" }
+csaf(meta, statements): {
+  indexed: zip(ints-from(0), product-purls(statements))
+  pid-map: indexed map(csaf-pid-pair) block
+  pid(purl): pid-map lookup(sym(purl))
+  products: indexed map(csaf-full-product)
+  vulns: statements map(csaf-vulnerability(pid))
+}.{
+  document: {
+    category: "csaf_vex"
+    csaf_version: "2.0"
+    title: meta.title
+    publisher: { category: "vendor", name: meta.author, namespace: meta.namespace }
+    tracking: {
+      id: meta.id
+      version: "1"
+      status: "final"
+      initial_release_date: meta.timestamp
+      current_release_date: meta.timestamp
+      revision_history: [{ number: "1", date: meta.timestamp, summary: "Initial release." }]
+    }
+  }
+  product_tree: { full_product_names: products }
+  vulnerabilities: vulns
+}
+
+# ============================================================================
+# Integrity
+# ============================================================================
+
+` { doc: "`statements-reference?(statements, components)` — every product purl named in a statement is a real SBOM component purl."
+    type: "[VexStatement] -> [{{ purl: string, .. }}] -> bool" }
+statements-reference?(statements, components): {
+  known: components map(.purl) set.from-list
+  in-known?(purl): known set.contains?(purl)
+}.(product-purls(statements) all(in-known?))

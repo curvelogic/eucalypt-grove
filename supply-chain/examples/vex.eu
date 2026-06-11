@@ -1,0 +1,69 @@
+{ import: ["../sbom.eu", "../vex.eu"]
+  doc: "A worked VEX example — the orders-service triage, rendered to all three
+formats from one model.  Render `:main` for OpenVEX, `:csaf` for CSAF 2.0, or
+`:cyclonedx` for CycloneDX-VEX (all JSON); `:audit` shows the triage as a table.
+
+    eu -j examples/vex.eu               # OpenVEX v0.2.0
+    eu -j -t csaf examples/vex.eu       # CSAF 2.0
+    eu -j -t cyclonedx examples/vex.eu  # CycloneDX-VEX
+    eu -t audit examples/vex.eu         # the triage as data (YAML)" }
+
+` { doc: "The components under advisory (the SBOM inventory), by purl." }
+inventory: [
+  { ecosystem: :maven group: "org.apache.logging.log4j" name: "log4j-core" version: "2.17.1" },
+  { ecosystem: :maven group: "com.fasterxml.jackson.core" name: "jackson-databind" version: "2.13.4.2" },
+  { ecosystem: :maven group: "org.springframework" name: "spring-core" version: "5.3.21" },
+  { ecosystem: :npm name: "express" version: "4.18.2" }
+] map(component)
+
+# Purls the statements refer to — taken from the inventory so they stay in step.
+# Grouped in a suppressed namespace block: `purls` is hidden from output, while
+# `purls.log4j` etc. stay clean when referenced (a per-binding `:suppress` would
+# ride the value into the rendered field — see syntax-gotchas).
+` :suppress
+purls: {
+  log4j: "pkg:maven/org.apache.logging.log4j/log4j-core@2.17.1"
+  jackson: "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.13.4.2"
+  spring: "pkg:maven/org.springframework/spring-core@5.3.21"
+  express: "pkg:npm/express@4.18.2"
+}
+
+` { doc: "The triage: for each CVE, whether it is exploitable *in this product* —
+the judgement that turns a scanner's noise into an action list.  One canonical
+statement renders to every format below." }
+statements: [
+  { vuln: "CVE-2021-44228" products: [purls.log4j] status: :fixed
+    impact: "log4j-core 2.17.1 ships the Log4Shell fix; JNDI lookups are disabled." },
+  { vuln: "CVE-2016-1000027" products: [purls.spring] status: :not-affected
+    justification: :vulnerable-code-not-in-execute-path
+    impact: "We never deserialise untrusted input with spring's HTTP invoker." },
+  { vuln: "CVE-2022-42003" products: [purls.jackson] status: :under-investigation },
+  { vuln: "CVE-2024-29041" products: [purls.express] status: :affected
+    action: "Upgrade to express 4.19.2 or later, which fixes the open-redirect." }
+]
+
+` "Document metadata shared across the three renderings."
+meta: { id: "https://grove.example/vex/orders-service/2026-001"
+        title: "orders-service security advisory"
+        author: "Grove Security"
+        namespace: "https://grove.example"
+        timestamp: "2026-06-10T12:00:00Z" }
+
+` { target: :main
+    doc: "OpenVEX v0.2.0. Render with `eu -j` for JSON." }
+openvex-doc: statements openvex(meta)
+
+` { target: :csaf
+    doc: "CSAF 2.0 VEX. Render with `eu -j -t csaf` for JSON." }
+csaf-doc: statements csaf(meta)
+
+` { target: :cyclonedx
+    doc: "CycloneDX 1.6 VEX. Render with `eu -j -t cyclonedx` for JSON." }
+cyclonedx-doc: statements cyclonedx-vex(meta)
+
+` { target: :audit
+    doc: "The triage as data — CVE, status and affected purls — and the integrity check." }
+audit: {
+  triage: statements
+  references-real-components: statements-reference?(statements, inventory)
+}
