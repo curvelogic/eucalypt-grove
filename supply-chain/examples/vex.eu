@@ -17,26 +17,28 @@ inventory: [
 ] map(component)
 
 # Purls the statements refer to — taken from the inventory so they stay in step.
+# Grouped in a suppressed namespace block: `purls` is hidden from output, while
+# `purls.log4j` etc. stay clean when referenced (a per-binding `:suppress` would
+# ride the value into the rendered field — see syntax-gotchas).
 ` :suppress
-log4j: "pkg:maven/org.apache.logging.log4j/log4j-core@2.17.1"
-` :suppress
-jackson: "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.13.4.2"
-` :suppress
-spring: "pkg:maven/org.springframework/spring-core@5.3.21"
-` :suppress
-express: "pkg:npm/express@4.18.2"
+purls: {
+  log4j: "pkg:maven/org.apache.logging.log4j/log4j-core@2.17.1"
+  jackson: "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.13.4.2"
+  spring: "pkg:maven/org.springframework/spring-core@5.3.21"
+  express: "pkg:npm/express@4.18.2"
+}
 
 ` { doc: "The triage: for each CVE, whether it is exploitable *in this product* —
 the judgement that turns a scanner's noise into an action list.  One canonical
 statement renders to every format below." }
 statements: [
-  { vuln: "CVE-2021-44228" products: [log4j] status: :fixed
+  { vuln: "CVE-2021-44228" products: [purls.log4j] status: :fixed
     impact: "log4j-core 2.17.1 ships the Log4Shell fix; JNDI lookups are disabled." },
-  { vuln: "CVE-2016-1000027" products: [spring] status: :not-affected
+  { vuln: "CVE-2016-1000027" products: [purls.spring] status: :not-affected
     justification: :vulnerable-code-not-in-execute-path
     impact: "We never deserialise untrusted input with spring's HTTP invoker." },
-  { vuln: "CVE-2022-42003" products: [jackson] status: :under-investigation },
-  { vuln: "CVE-2024-29041" products: [express] status: :affected
+  { vuln: "CVE-2022-42003" products: [purls.jackson] status: :under-investigation },
+  { vuln: "CVE-2024-29041" products: [purls.express] status: :affected
     action: "Upgrade to express 4.19.2 or later, which fixes the open-redirect." }
 ]
 

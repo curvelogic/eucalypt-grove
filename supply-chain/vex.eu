@@ -27,9 +27,6 @@ detail-of(s): s lookup-alts([:impact, :action], null)
 ` "`has-detail?(s)` — does a statement carry an impact or action note?"
 has-detail?(s): (s has(:impact)) ∨ (s has(:action))
 
-` "`bare(s)` — `s` as a plain string with any caller-attached metadata (e.g. a `:suppress` tag on a purl) dropped, so the value always renders."
-bare(s): "{s}"
-
 # ============================================================================
 # OpenVEX v0.2.0  (https://openvex.dev)
 # ============================================================================
@@ -52,7 +49,7 @@ openvex-justification: {
 }
 
 ` "`at-id(purl)` — an `@id` object for a purl (the JSON-LD key is built via `sym`, as `@` is not an identifier)."
-at-id(purl): { '@id': bare(purl) }
+at-id(purl): { '@id': purl }
 
 ` "`openvex-statement(s)` — a canonical statement as an OpenVEX statement."
 openvex-statement(s): {
@@ -98,7 +95,7 @@ cdx-justification: {
 }
 
 ` "`cdx-affect(purl)` — a CycloneDX `affects` entry referencing a component by purl."
-cdx-affect(purl): { ref: bare(purl) }
+cdx-affect(purl): { ref: purl }
 
 ` "`cdx-analysis(s)` — the CycloneDX `analysis` object (state, plus justification / detail)."
 cdx-analysis(s): {
