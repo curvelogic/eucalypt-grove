@@ -8,7 +8,9 @@
   "vulnerabilities": [
     {
       "affects": [
-        {}
+        {
+          "ref": "pkg:maven/org.apache.logging.log4j/log4j-core@2.17.1"
+        }
       ],
       "analysis": {
         "detail": "log4j-core 2.17.1 ships the Log4Shell fix; JNDI lookups are disabled.",
@@ -18,7 +20,9 @@
     },
     {
       "affects": [
-        {}
+        {
+          "ref": "pkg:maven/org.springframework/spring-core@5.3.21"
+        }
       ],
       "analysis": {
         "detail": "We never deserialise untrusted input with spring's HTTP invoker.",
@@ -29,7 +33,9 @@
     },
     {
       "affects": [
-        {}
+        {
+          "ref": "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.13.4.2"
+        }
       ],
       "analysis": {
         "state": "in_triage"
@@ -38,7 +44,9 @@
     },
     {
       "affects": [
-        {}
+        {
+          "ref": "pkg:npm/express@4.18.2"
+        }
       ],
       "analysis": {
         "detail": "Upgrade to express 4.19.2 or later, which fixes the open-redirect.",

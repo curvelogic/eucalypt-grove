@@ -215,3 +215,21 @@ test-vex-integrity: {
   resolves: statements-reference?([vex-na], vex-components) //!
   catches-dangling: statements-reference?([{ vuln: "X" products: ["pkg:npm/ghost@9"] status: :under-investigation }], vex-components) //= false
 }
+
+# A purl carrying caller metadata (e.g. a `:suppress` tag) must still render its
+# product reference — `bare` strips the metadata in at-id / cdx-affect.
+` :suppress
+vex-sup-purl: "pkg:npm/suppressed@1"
+` :suppress
+vex-sup-stmt: { vuln: "CVE-X" products: [vex-sup-purl] status: :affected }
+` :suppress
+vex-sup-ov: [vex-sup-stmt] openvex(vex-meta)
+` :suppress
+vex-sup-cdx: [vex-sup-stmt] cyclonedx-vex(vex-meta)
+
+` { target: :test-vex-metadata-robust
+    doc: "A purl carrying caller metadata (e.g. :suppress) still renders its product reference in OpenVEX and CycloneDX." }
+test-vex-metadata-robust: {
+  openvex-id: (((vex-sup-ov.statements) head).products head) lookup(sym("@id")) //= "pkg:npm/suppressed@1"
+  cyclonedx-ref: (((vex-sup-cdx.vulnerabilities) head).affects head).ref //= "pkg:npm/suppressed@1"
+}
