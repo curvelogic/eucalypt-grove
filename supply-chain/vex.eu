@@ -156,12 +156,14 @@ csaf-justification: {
   inline-mitigations-exist: "inline_mitigations_already_exist"
 }
 
-` "`csaf-pid-pair(ip)` — an `[index, purl]` pair as a `sym(purl)` → `PROD-n` lookup entry."
+` { doc: "`csaf-pid-pair(ip)` — an `[index, purl]` pair as a `sym(purl)` → `PROD-n` lookup entry."
+    type: "(number, string) -> (symbol, string)" }
 csaf-pid-pair(ip): {
   n: ip first
 }.[sym(ip second), "PROD-{n}"]
 
-` "`csaf-full-product(ip)` — an `[index, purl]` pair as a CSAF `full_product_names` entry."
+` { doc: "`csaf-full-product(ip)` — an `[index, purl]` pair as a CSAF `full_product_names` entry."
+    type: "(number, string) -> block" }
 csaf-full-product(ip): {
   n: ip first
   p: ip second
