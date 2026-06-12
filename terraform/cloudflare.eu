@@ -9,6 +9,7 @@ time (DNS records, zone settings and rules are flat data), which makes
 it an especially good fit for Eucalypt: the only cross-reference needed
 is the zone id, obtained from a `zone` data-source handle."
 
+  requires: ">=0.8"
   import: "tf=tf.eu" }
 
 # Provider ------------------------------------------------------------
@@ -16,7 +17,8 @@ is the zone id, obtained from a `zone` data-source handle."
 ` { doc: "`provider-config(version)` - a `terraform.required_providers`
 plus an empty `provider` block.  Credentials come from the standard
 `CLOUDFLARE_API_TOKEN` environment variable, so no secrets appear in the
-generated JSON." }
+generated JSON."
+    type: "string -> Document" }
 provider-config(ver): tf.document[
   tf.required-providers{
     cloudflare: { source: "cloudflare/cloudflare", version: ver }
@@ -28,18 +30,21 @@ provider-config(ver): tf.document[
 
 ` { doc: "`zone(local-name, domain)` - look up a Cloudflare zone by
 domain name as a data source.  Use the returned handle's `.id` as the
-`zone_id` of records." }
+`zone_id` of records."
+    type: "string -> string -> Node" }
 zone(local-name, domain): tf.data("cloudflare_zone", local-name, { filter: { name: domain } })
 
 # Local-name helpers --------------------------------------------------
 
+` { type: "string -> string" }
 dns-label(name): name = "@" then("root", name str.replace("[^A-Za-z0-9]", "_"))
 
+` { type: "string -> string -> string -> string -> string" }
 local-name(prefix, ztag, name, suffix): { label: name dns-label }."{prefix}_{ztag}_{label}{suffix}"
 
-# `select` keeps only the named keys of a block; due in the prelude at 0.8.
-select(ks, b): b filter-items(by-key(∈ set.from-list(ks))) block
-
+# `optionals` keeps just the optional record attributes (defaulting ttl);
+# `select` is the prelude key-selector (eu 0.8).
+` { type: "{{..}} -> block" }
 optionals(o): { ttl: 1 } (o select[:ttl, :proxied, :priority])
 
 # Record constructors -------------------------------------------------
@@ -51,28 +56,34 @@ name is derived as `type_zone_name` (`@` becomes `root`, other
 punctuation becomes `_`).  Local names must be unique, so when several
 records share a type and name (e.g. multiple MX or round-robin A
 records) pass a distinguishing `suffix`; otherwise they collide and all
-but one are lost." }
+but one are lost."
+    type: "{{zone: Node, name: string, type: string, value: string, ..}} -> Node" }
 record(o): tf.resource(
   "cloudflare_dns_record",
   local-name(o.type str.to-lower, o.zone.name, o.name, o lookup-or(:suffix, "")),
   { zone_id: o.zone.id  name: o.name  type: o.type  content: o.value }
     << optionals(o))
 
-` { doc: "`a(zone, name, value)` - an A record." }
+` { doc: "`a(zone, name, value)` - an A record."
+    type: "Node -> string -> string -> Node" }
 a(z, n, v): record{ zone: z, name: n, type: "A", value: v }
 
-` { doc: "`aaaa(zone, name, value)` - an AAAA record." }
+` { doc: "`aaaa(zone, name, value)` - an AAAA record."
+    type: "Node -> string -> string -> Node" }
 aaaa(z, n, v): record{ zone: z, name: n, type: "AAAA", value: v }
 
-` { doc: "`cname(zone, name, target)` - a CNAME record." }
+` { doc: "`cname(zone, name, target)` - a CNAME record."
+    type: "Node -> string -> string -> Node" }
 cname(z, n, target): record{ zone: z, name: n, type: "CNAME", value: target }
 
-` { doc: "`txt(zone, name, value)` - a TXT record." }
+` { doc: "`txt(zone, name, value)` - a TXT record."
+    type: "Node -> string -> string -> Node" }
 txt(z, n, v): record{ zone: z, name: n, type: "TXT", value: v }
 
 ` { doc: "`mx(zone, name, priority, value)` - an MX record.  The
 priority is folded into the local name so several MX records may share a
-name." }
+name."
+    type: "Node -> string -> number -> string -> Node" }
 mx(z, n, prio, v): record{ zone: z, name: n, type: "MX", value: v,
                            priority: prio, suffix: "_{prio}" }
 

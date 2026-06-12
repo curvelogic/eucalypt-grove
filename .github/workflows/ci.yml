@@ -9,8 +9,8 @@ jobs:
     name: eu test
     runs-on: ubuntu-latest
     env:
-      EU_TAG: "0.7.0.1851"
-      EU_SHA256: "c349b6de3a831f6469c8f3de98e1c2937343b0fe68f256d2a82dd5270b54b4f5"
+      EU_TAG: "0.8.0"
+      EU_SHA256: "09e74dff1b1984ef7bcd184d233df3822eaad40f83d0840d514984a5434857ae"
     steps:
       - uses: actions/checkout@v4
       - name: Install eucalypt
@@ -30,5 +30,15 @@ jobs:
           for tests in */tests.eu; do
             echo "== $(dirname "$tests") =="
             eu test "$tests" || failed=1
+          done
+          exit $failed
+      - name: Type-check terraform
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          failed=0
+          for f in terraform/*.eu terraform/examples/*.eu; do
+            echo "== check $f =="
+            eu check --strict "$f" || failed=1
           done
           exit $failed
