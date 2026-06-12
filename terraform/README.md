@@ -100,9 +100,10 @@ w.kv-binding wired as type :kv_nmspace                 # type error: not a Bindi
 ```
 
 CI type-checks the project alongside the tests, so the annotations stay
-honest. A symbol union must be a **named alias** (`Action: ":block | :log"`)
-referenced by name in a signature; written inline in an arrow, `|` binds
-looser than `->`, so `:a | :b -> T` parses as `:a | (:b -> T)`.
+honest. The unions are named as `types:` aliases (`Action: ":block | :log"`)
+and referenced by name — per eucalypt's syntax-gotchas, `->` binds tighter
+than `|`, so a disjunction in argument position otherwise needs brackets
+(`(:block | :log) -> T`).
 
 ## Roadmap
 
