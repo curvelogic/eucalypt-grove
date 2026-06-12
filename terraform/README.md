@@ -100,10 +100,8 @@ w.kv-binding wired as type :kv_nmspace                 # type error: not a Bindi
 ```
 
 CI type-checks the project alongside the tests, so the annotations stay
-honest. The unions are named as `types:` aliases (`Action: ":block | :log"`)
-and referenced by name — per eucalypt's syntax-gotchas, `->` binds tighter
-than `|`, so a disjunction in argument position otherwise needs brackets
-(`(:block | :log) -> T`).
+honest. The unions are defined as `types:` aliases (e.g.
+`Action: ":block | :log"`).
 
 ## Roadmap
 

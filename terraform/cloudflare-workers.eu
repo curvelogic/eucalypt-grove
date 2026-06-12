@@ -105,8 +105,8 @@ script(local, account, opts): tf.resource("cloudflare_workers_script", local, {
 running `worker` (a script handle) for requests matching `pattern` on
 `zone` (a zone handle)."
     type: "string -> Node -> string -> Node -> Node" }
-route(local, zone, pat, worker): tf.resource("cloudflare_workers_route", local, {
+route(local, zone, pat, worker): tf.resource("cloudflare_workers_route", local){
   zone_id: zone.id
   pattern: pat
   script: worker.attr(:script_name)
-})
+}
