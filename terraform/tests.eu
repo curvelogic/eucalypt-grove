@@ -106,7 +106,7 @@ test-rule: {
                   response: { status_code: 403, content_type: "text/plain", content: "no" } }
   rl: rate-limit{ ref: "r3", expression: path-eq("/api"),
                   ratelimit: { characteristics: ["ip.src"], requests_per_period: 100 } }
-  α: r.action = "block"
+  α: r.action = :block
   β: r.ref = "r1"
   γ: blocked.action_parameters.response.status_code = 403
   δ: rl.ratelimit.requests_per_period = 100
@@ -121,9 +121,9 @@ test-ruleset: {
   doc: document[rs]
   cfr: doc.resource.cloudflare_ruleset.waf_main
   α: cfr.zone_id = "${{data.cloudflare_zone.main.id}}"
-  β: cfr.phase = "http_request_firewall_custom"
-  γ: cfr.kind = "zone"
-  δ: (cfr.rules head).action = "block"
+  β: cfr.phase = :http_request_firewall_custom
+  γ: cfr.kind = :zone
+  δ: (cfr.rules head).action = :block
   RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
 }
 
@@ -150,10 +150,10 @@ test-workers-bindings: {
   d1b: d1-binding("DB", db)
   txt: plain-text("APP_NAME", "orders")
   # A binding threads its target's id through the handle - the wiring win.
-  α: kvb = { name: "CONFIG"  type: "kv_namespace"  namespace_id: "${{cloudflare_workers_kv_namespace.config.id}}" }
+  α: kvb = { name: "CONFIG"  type: :kv_namespace  namespace_id: "${{cloudflare_workers_kv_namespace.config.id}}" }
   β: kvb.namespace_id = kv.id
   γ: d1b.id = db.id
-  δ: txt = { name: "APP_NAME"  type: "plain_text"  text: "orders" }
+  δ: txt = { name: "APP_NAME"  type: :plain_text  text: "orders" }
   RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
 }
 

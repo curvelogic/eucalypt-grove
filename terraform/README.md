@@ -86,22 +86,23 @@ appear in the generated JSON.
 
 The modules are type-annotated and checked with `eu check --strict`
 (eu 0.8). Prose shape descriptions are now checked types: `Node` and
-`Document` in `tf.eu`; `Expr` and `Rule` plus literal-union `Action` and
-`Phase` types in the Cloudflare modules. Constructor inputs and the
-handle surface carry their real shapes, so a typo is caught before
-`terraform` ever sees it:
+`Document` in `tf.eu`; `Expr` and `Rule` in the WAF module. Enum-like
+fields are **symbol unions** — `Action` and `Phase` (WAF) and
+`BindingType` (Workers). Symbols are Eucalypt's enum idiom, and they
+render to the strings Terraform expects at the JSON boundary
+(`:block` → `"block"`), so the source stays idiomatic and a typo is caught
+before `terraform` ever sees it:
 
 ```eu
-waf.rule("blvck", { ... })          # type error: not a valid Action
-waf.ruleset(n, s, { phase: "http_ratelimited", ... })  # type error: not a Phase
+waf.rule(:blvck, { ... })                              # type error: not an Action
+waf.ruleset(n, s, { phase: :http_ratelimited, ... })  # type error: not a Phase
+w.kv-binding wired as type :kv_nmspace                 # type error: not a BindingType
 ```
 
-The Workers module adds a literal-union `BindingType`, so a mistyped
-binding kind is caught too. CI type-checks the project alongside the
-tests, so the annotations stay honest. (Literal string types in a `type:`
-annotation use **c-string escapes** for the quotes —
-`` type: c"\"block\" | \"log\"" `` — since a plain string leaves the
-backslashes for the type parser.)
+CI type-checks the project alongside the tests, so the annotations stay
+honest. A symbol union must be a **named alias** (`Action: ":block | :log"`)
+referenced by name in a signature; written inline in an arrow, `|` binds
+looser than `->`, so `:a | :b -> T` parses as `:a | (:b -> T)`.
 
 ## Roadmap
 

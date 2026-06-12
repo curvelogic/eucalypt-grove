@@ -19,9 +19,10 @@ cross-references stay inside Terraform's dependency graph and a typo
   import: "tf=tf.eu"
 
   types: {
-    # The `type` discriminator of a Workers binding.  A typo'd binding type
-    # is a type error.
-    BindingType: c"\"kv_namespace\" | \"r2_bucket\" | \"d1\" | \"plain_text\" | \"secret_text\" | \"service\" | \"queue\" | \"durable_object_namespace\" | \"analytics_engine\""
+    # The `type` discriminator of a Workers binding, as symbols (Eucalypt's
+    # enum idiom) that render to strings at the JSON boundary.  A typo'd
+    # binding type is a type error.
+    BindingType: ":kv_namespace | :r2_bucket | :d1 | :plain_text | :secret_text | :service | :queue | :durable_object_namespace | :analytics_engine"
 
     # One `bindings` entry: the `name` the script reads as `env.<name>` and a
     # `type`, with the type-specific target in the open tail.
@@ -63,29 +64,29 @@ d1-database(local, account, opts): tf.resource("cloudflare_d1_database", local,
 
 ` { doc: "`kv-binding(var, ns)` - expose a KV namespace handle as `env.var`."
     type: "string -> Node -> Binding" }
-kv-binding(var, ns): { name: var, type: "kv_namespace", namespace_id: ns.id }
+kv-binding(var, ns): { name: var, type: :kv_namespace, namespace_id: ns.id }
 
 ` { doc: "`r2-binding(var, bucket)` - expose an R2 bucket handle as `env.var`."
     type: "string -> Node -> Binding" }
-r2-binding(var, bucket): { name: var, type: "r2_bucket", bucket_name: bucket.attr(:name) }
+r2-binding(var, bucket): { name: var, type: :r2_bucket, bucket_name: bucket.attr(:name) }
 
 ` { doc: "`d1-binding(var, db)` - expose a D1 database handle as `env.var`."
     type: "string -> Node -> Binding" }
-d1-binding(var, db): { name: var, type: "d1", id: db.id }
+d1-binding(var, db): { name: var, type: :d1, id: db.id }
 
 ` { doc: "`plain-text(var, value)` - a plain-text environment variable."
     type: "string -> string -> Binding" }
-plain-text(var, value): { name: var, type: "plain_text", text: value }
+plain-text(var, value): { name: var, type: :plain_text, text: value }
 
 ` { doc: "`secret(var, value)` - a secret-text binding.  Pass a Terraform
 variable reference for the value so no secret is committed to the JSON."
     type: "string -> string -> Binding" }
-secret(var, value): { name: var, type: "secret_text", text: value }
+secret(var, value): { name: var, type: :secret_text, text: value }
 
 ` { doc: "`service-binding(var, target)` - bind another Worker service by
 name."
     type: "string -> string -> Binding" }
-service-binding(var, target): { name: var, type: "service", service: target }
+service-binding(var, target): { name: var, type: :service, service: target }
 
 # Script and route ----------------------------------------------------
 
