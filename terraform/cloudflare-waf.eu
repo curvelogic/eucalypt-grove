@@ -21,13 +21,15 @@ from helpers rather than hand-written.
     # built by composition rather than written by hand.
     Expr: "string"
 
-    # The rule actions this module emits.  A typo'd action is a type error
-    # rather than a ruleset Terraform silently rejects at apply time.
-    Action: c"\"block\" | \"managed_challenge\" | \"js_challenge\" | \"challenge\" | \"log\" | \"skip\""
+    # The rule actions this module emits, as symbols - Eucalypt's enum
+    # idiom - which render to the strings Cloudflare expects at the JSON
+    # boundary.  A typo'd action is a type error rather than a ruleset
+    # Terraform silently rejects at apply time.
+    Action: ":block | :managed_challenge | :js_challenge | :challenge | :log | :skip"
 
     # The `cloudflare_ruleset` entry-point phases (the documented HTTP
-    # request / response phases).  A typo'd phase is a type error.
-    Phase: c"\"http_request_firewall_custom\" | \"http_request_firewall_managed\" | \"http_ratelimit\" | \"http_request_sbfm\" | \"http_request_transform\" | \"http_request_late_transform\" | \"http_response_headers_transform\" | \"http_request_cache_settings\" | \"http_config_settings\" | \"http_request_redirect\" | \"http_request_dynamic_redirect\" | \"http_request_origin\" | \"http_log_custom_fields\""
+    # request / response phases), as symbols.  A typo'd phase is a type error.
+    Phase: ":http_request_firewall_custom | :http_request_firewall_managed | :http_ratelimit | :http_request_sbfm | :http_request_transform | :http_request_late_transform | :http_response_headers_transform | :http_request_cache_settings | :http_config_settings | :http_request_redirect | :http_request_dynamic_redirect | :http_request_origin | :http_log_custom_fields"
 
     # A ruleset rule: a wirefilter `expression` and an `action`, plus the
     # `ref` / `description` carried for every rule and any action-specific
@@ -110,35 +112,35 @@ block-response(o): o has(:response) then({ action_parameters: { response: o.resp
 ` { doc: "`block(o)` - block matching requests.  Optional `o.response`
 (status_code, content_type, content) sets a custom response body."
     type: "RuleInput -> Rule" }
-block(o): rule("block", o) << block-response(o)
+block(o): rule(:block, o) << block-response(o)
 
 ` { doc: "`managed-challenge(o)` - present a managed challenge."
     type: "RuleInput -> Rule" }
-managed-challenge(o): rule("managed_challenge", o)
+managed-challenge(o): rule(:managed_challenge, o)
 
 ` { doc: "`js-challenge(o)` - present a JavaScript challenge."
     type: "RuleInput -> Rule" }
-js-challenge(o): rule("js_challenge", o)
+js-challenge(o): rule(:js_challenge, o)
 
 ` { doc: "`interactive-challenge(o)` - present an interactive challenge."
     type: "RuleInput -> Rule" }
-interactive-challenge(o): rule("challenge", o)
+interactive-challenge(o): rule(:challenge, o)
 
 ` { doc: "`log(o)` - log matching requests (Enterprise)."
     type: "RuleInput -> Rule" }
-log(o): rule("log", o)
+log(o): rule(:log, o)
 
 ` { doc: "`skip(o)` - skip rules / phases / products; `o.skip` is the
 `action_parameters` block, e.g. a `phases` list or `ruleset: current`."
     type: "{{ref: string, expression: Expr, skip: block, ..}} -> Rule" }
-skip(o): rule("skip", o) << { action_parameters: o.skip }
+skip(o): rule(:skip, o) << { action_parameters: o.skip }
 
 ` { doc: "`rate-limit(o)` - a rate-limiting rule.  Keys: `ref`,
 `expression`, optional `action` (default block), and a `ratelimit` block
 (`characteristics` and `requests_per_period` required; `period` defaults
 to 60, `mitigation_timeout` to 600)."
     type: "{{ref: string, expression: Expr, ratelimit: {{characteristics: [string], requests_per_period: number, ..}}, ..}} -> Rule" }
-rate-limit(o): rule(o lookup-or(:action, "block"), o) << {
+rate-limit(o): rule(o lookup-or(:action, :block), o) << {
   ratelimit: { period: 60, mitigation_timeout: 600 } << o.ratelimit
 }
 
@@ -151,7 +153,7 @@ keys: `name`, `phase`, optional `kind` (default zone), `description` and
     type: "string -> {{..}} -> {{name: string, phase: Phase, rules: [Rule], ..}} -> Node" }
 ruleset(local, scope, opts): tf.resource("cloudflare_ruleset", local, scope << {
   name: opts.name
-  kind: opts lookup-or(:kind, "zone")
+  kind: opts lookup-or(:kind, :zone)
   phase: opts.phase
   description: opts lookup-or(:description, "")
   rules: opts.rules
@@ -162,7 +164,7 @@ entry-point ruleset (phase http_request_firewall_custom)."
     type: "Node -> [Rule] -> Node" }
 custom-firewall(zone, rs): ruleset("waf_{zone.name}", { zone_id: zone.id }, {
   name: "Custom firewall rules"
-  phase: "http_request_firewall_custom"
+  phase: :http_request_firewall_custom
   rules: rs
 })
 
@@ -171,7 +173,7 @@ entry-point ruleset (phase http_ratelimit)."
     type: "Node -> [Rule] -> Node" }
 rate-limiting(zone, rs): ruleset("ratelimit_{zone.name}", { zone_id: zone.id }, {
   name: "Rate limiting rules"
-  phase: "http_ratelimit"
+  phase: :http_ratelimit
   rules: rs
 })
 

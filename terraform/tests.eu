@@ -2,7 +2,7 @@
 # Cloudflare DNS (cloudflare.eu) and WAF (cloudflare-waf.eu) modules.
 #
 # Run with: eu test tests.eu
-{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu"] }
+{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu"] }
 
 # ---- Core: references, handles, document assembly -------------------
 
@@ -106,7 +106,7 @@ test-rule: {
                   response: { status_code: 403, content_type: "text/plain", content: "no" } }
   rl: rate-limit{ ref: "r3", expression: path-eq("/api"),
                   ratelimit: { characteristics: ["ip.src"], requests_per_period: 100 } }
-  α: r.action = "block"
+  α: r.action = :block
   β: r.ref = "r1"
   γ: blocked.action_parameters.response.status_code = 403
   δ: rl.ratelimit.requests_per_period = 100
@@ -121,8 +121,66 @@ test-ruleset: {
   doc: document[rs]
   cfr: doc.resource.cloudflare_ruleset.waf_main
   α: cfr.zone_id = "${{data.cloudflare_zone.main.id}}"
-  β: cfr.phase = "http_request_firewall_custom"
-  γ: cfr.kind = "zone"
-  δ: (cfr.rules head).action = "block"
+  β: cfr.phase = :http_request_firewall_custom
+  γ: cfr.kind = :zone
+  δ: (cfr.rules head).action = :block
   RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+# ---- Workers: storage, bindings, script, route ---------------------
+
+` { target: :test-workers-storage }
+test-workers-storage: {
+  acct: "abc123"
+  kv: kv-namespace("config", acct, { title: "edge-config" })
+  bucket: r2-bucket("assets", acct, { name: "app-assets", location: "wnam" })
+  db: d1-database("orders", acct, { name: "orders-db" })
+  α: kv.type = "cloudflare_workers_kv_namespace"
+  β: kv.body = { account_id: "abc123"  title: "edge-config" }
+  γ: bucket.body.location = "wnam"
+  δ: db.id = "${{cloudflare_d1_database.orders.id}}"
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+` { target: :test-workers-bindings }
+test-workers-bindings: {
+  kv: kv-namespace("config", "acct", { title: "c" })
+  db: d1-database("orders", "acct", { name: "o" })
+  kvb: kv-binding("CONFIG", kv)
+  d1b: d1-binding("DB", db)
+  txt: plain-text("APP_NAME", "orders")
+  # A binding threads its target's id through the handle - the wiring win.
+  α: kvb = { name: "CONFIG"  type: :kv_namespace  namespace_id: "${{cloudflare_workers_kv_namespace.config.id}}" }
+  β: kvb.namespace_id = kv.id
+  γ: d1b.id = db.id
+  δ: txt = { name: "APP_NAME"  type: :plain_text  text: "orders" }
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+` { target: :test-workers-script }
+test-workers-script: {
+  acct: "acct"
+  kv: kv-namespace("config", acct, { title: "c" })
+  s: script("api", acct, {
+    script_name: "orders-api"
+    content: "return 1"
+    bindings: [kv-binding("CONFIG", kv)]
+  })
+  body: document[s].resource.cloudflare_workers_script.api
+  α: body.script_name = "orders-api"
+  β: body.account_id = "acct"
+  γ: body.content = "return 1"
+  δ: (body.bindings head).namespace_id = "${{cloudflare_workers_kv_namespace.config.id}}"
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+` { target: :test-workers-route }
+test-workers-route: {
+  z: zone("main", "example.com")
+  s: script("api", "acct", { script_name: "orders-api", content: "x" })
+  r: route("api", z, "example.com/api/*", s)
+  α: r.body.zone_id = "${{data.cloudflare_zone.main.id}}"
+  β: r.body.pattern = "example.com/api/*"
+  γ: r.body.script = "${{cloudflare_workers_script.api.script_name}}"
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
 }

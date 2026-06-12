@@ -1,0 +1,104 @@
+{ doc: "Cloudflare Workers + storage constructors for the Terraform-JSON
+core (`tf.eu`), targeting provider v5.
+
+Workers are the strongest demonstration of the handle pattern.  A
+script's `bindings` thread the *apply-time* ids of the KV namespaces, R2
+buckets and D1 databases it uses, and a route wires a script to a zone.
+Each storage resource returns a handle; a binding reads the identifier
+through it (`kv.id` -> `namespace_id`, the bucket name, `db.id`), so the
+cross-references stay inside Terraform's dependency graph and a typo
+(`kv.idd`) is a Eucalypt error rather than a silently broken reference.
+
+  - kv-namespace / r2-bucket / d1-database  : account-scoped storage
+  - kv-binding / r2-binding / d1-binding /
+    plain-text / secret / service-binding    : `bindings` entries
+  - script                                   : a `cloudflare_workers_script`
+  - route                                    : run a script for a zone pattern"
+
+  requires: ">=0.8"
+  import: "tf=tf.eu"
+
+  types: {
+    # The `type` discriminator of a Workers binding, as symbols (Eucalypt's
+    # enum idiom) that render to strings at the JSON boundary.  A typo'd
+    # binding type is a type error.
+    BindingType: ":kv_namespace | :r2_bucket | :d1 | :plain_text | :secret_text | :service | :queue | :durable_object_namespace | :analytics_engine"
+
+    # One `bindings` entry: the `name` the script reads as `env.<name>` and a
+    # `type`, with the type-specific target in the open tail.
+    Binding: "{{name: string, type: BindingType, ..}}"
+  } }
+
+# Storage resources ---------------------------------------------------
+#
+# Each takes a Terraform local name, an account id, and an `opts` block of
+# resource attributes; the handle's `.id` is what a binding references.
+
+` { doc: "`kv-namespace(local, account, opts)` - a Workers KV namespace.
+`opts` carries `title` (required).  The handle's `.id` is the
+`namespace_id` a `kv-binding` references."
+    type: "string -> string -> {{title: string, ..}} -> Node" }
+kv-namespace(local, account, opts): tf.resource("cloudflare_workers_kv_namespace", local) @ { account_id: account } << opts
+
+` { doc: "`r2-bucket(local, account, opts)` - an R2 bucket.  `opts`
+carries `name` (required) and optional `location`, `storage_class`,
+`jurisdiction`.  An `r2-binding` references it by name."
+    type: "string -> string -> {{name: string, ..}} -> Node" }
+r2-bucket(local, account, opts): tf.resource("cloudflare_r2_bucket", local) @ { account_id: account } << opts
+
+` { doc: "`d1-database(local, account, opts)` - a D1 database.  `opts`
+carries `name` (required) and optional `primary_location_hint`,
+`jurisdiction`.  The handle's `.id` is the database id a `d1-binding`
+references."
+    type: "string -> string -> {{name: string, ..}} -> Node" }
+d1-database(local, account, opts): tf.resource("cloudflare_d1_database", local) @ { account_id: account } << opts
+
+# Bindings ------------------------------------------------------------
+#
+# Each builder returns one `bindings` entry.  `var` is the variable the
+# script reads as `env.<var>`; the resource builders thread the target's
+# apply-time identifier through its handle.
+
+` { doc: "`kv-binding(var, ns)` - expose a KV namespace handle as `env.var`."
+    type: "string -> Node -> Binding" }
+kv-binding(var, ns): { name: var, type: :kv_namespace, namespace_id: ns.id }
+
+` { doc: "`r2-binding(var, bucket)` - expose an R2 bucket handle as `env.var`."
+    type: "string -> Node -> Binding" }
+r2-binding(var, bucket): { name: var, type: :r2_bucket, bucket_name: bucket.attr(:name) }
+
+` { doc: "`d1-binding(var, db)` - expose a D1 database handle as `env.var`."
+    type: "string -> Node -> Binding" }
+d1-binding(var, db): { name: var, type: :d1, id: db.id }
+
+` { doc: "`plain-text(var, value)` - a plain-text environment variable."
+    type: "string -> string -> Binding" }
+plain-text(var, value): { name: var, type: :plain_text, text: value }
+
+` { doc: "`secret(var, value)` - a secret-text binding.  Pass a Terraform
+variable reference for the value so no secret is committed to the JSON."
+    type: "string -> string -> Binding" }
+secret(var, value): { name: var, type: :secret_text, text: value }
+
+` { doc: "`service-binding(var, target)` - bind another Worker service by
+name."
+    type: "string -> string -> Binding" }
+service-binding(var, target): { name: var, type: :service, service: target }
+
+# Script and route ----------------------------------------------------
+
+` { doc: "`script(local, account, opts)` - a `cloudflare_workers_script`.
+`opts` keys: `script_name` and `content` (required); optional `bindings`
+(default `[]`), `compatibility_date`, `compatibility_flags`, `main_module`."
+    type: "string -> string -> {{script_name: string, content: string, ..}} -> Node" }
+script(local, account, opts): tf.resource("cloudflare_workers_script", local) @ { account_id: account, bindings: [] } << opts
+
+` { doc: "`route(local, zone, pattern, worker)` - a `cloudflare_workers_route`
+running `worker` (a script handle) for requests matching `pattern` on
+`zone` (a zone handle)."
+    type: "string -> Node -> string -> Node -> Node" }
+route(local, zone, pat, worker): tf.resource("cloudflare_workers_route", local) @ {
+  zone_id: zone.id
+  pattern: pat
+  script: worker.attr(:script_name)
+}
