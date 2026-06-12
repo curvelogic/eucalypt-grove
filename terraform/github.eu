@@ -1,0 +1,107 @@
+{ doc: "GitHub resource constructors for the Terraform-JSON core
+(`tf.eu`), targeting the GitHub provider v6 (`integrations/github`).
+
+GitHub is the project's first non-Cloudflare provider, and a good test
+that the `tf.eu` core is genuinely provider-agnostic.  It also exercises
+the handle pattern across several resource kinds: a repository handle
+threads its *node id* into branch protection and its *name* into team
+access, collaborators and Actions secrets, while a team handle threads
+its *id* into repository access.  Credentials come from the standard
+`GITHUB_TOKEN` environment variable, so no secrets appear in the JSON.
+
+  - provider-config            : provider + required_providers
+  - repository                 : a `github_repository`
+  - branch-protection          : protect a branch (by repo node id)
+  - team / team-repository     : a team and its repository access
+  - collaborator               : a direct repository collaborator
+  - actions-secret             : an Actions secret (value from a variable)"
+
+  requires: ">=0.8"
+  import: "tf=tf.eu"
+
+  types: {
+    # Repository visibility.
+    Visibility: ":public | :private | :internal"
+
+    # Team privacy.
+    Privacy: ":secret | :closed"
+
+    # Repository access level, for teams and collaborators.  A typo'd
+    # permission is a type error.
+    Permission: ":pull | :triage | :push | :maintain | :admin"
+  } }
+
+# Provider ------------------------------------------------------------
+
+` { doc: "`provider-config(login, version)` - `required_providers` plus a
+`provider` block scoped to `login` (an organisation or user login).
+Credentials come from the `GITHUB_TOKEN` environment variable."
+    type: "string -> string -> Document" }
+provider-config(login, ver): tf.document[
+  tf.required-providers{
+    github: { source: "integrations/github", version: ver }
+  },
+  tf.provider("github", { owner: login }),
+]
+
+# Repository ----------------------------------------------------------
+
+` { doc: "`repository(local, opts)` - a `github_repository`.  `opts`
+carries `name` (required) and any repository attributes (`description`,
+`visibility`, `topics`, `has_issues`, ...); defaults to a private,
+auto-initialised repo.  The handle's `.attr(:node_id)` wires branch
+protection, and `.attr(:name)` wires team access, collaborators and
+secrets."
+    type: "string -> {{name: string, ..}} -> Node" }
+repository(local, opts): tf.resource("github_repository", local) @ { visibility: :private, auto_init: true } << opts
+
+# Branch protection ---------------------------------------------------
+
+` { doc: "`branch-protection(local, repo, branch, opts)` - a
+`github_branch_protection` rule matching `branch` (a pattern) on `repo`
+(a repository handle, referenced by node id).  `opts` carries the rule
+attributes (`enforce_admins`, `required_pull_request_reviews`,
+`required_status_checks`, ...; nested blocks are single-element lists)."
+    type: "string -> Node -> string -> {{..}} -> Node" }
+branch-protection(local, repo, branch, opts): tf.resource("github_branch_protection", local) @ {
+  repository_id: repo.attr(:node_id)
+  pattern: branch
+} << opts
+
+# Teams and access ----------------------------------------------------
+
+` { doc: "`team(local, opts)` - a `github_team`.  `opts` carries `name`
+(required) plus `description`, `privacy`, `parent_team_id`; defaults to
+`closed` privacy.  The handle's `.id` wires repository access."
+    type: "string -> {{name: string, ..}} -> Node" }
+team(local, opts): tf.resource("github_team", local) @ { privacy: :closed } << opts
+
+` { doc: "`team-repository(local, team, repo, perm)` - grant `team` (a
+team handle) `perm` access to `repo` (a repository handle)."
+    type: "string -> Node -> Node -> Permission -> Node" }
+team-repository(local, team, repo, perm): tf.resource("github_team_repository", local) @ {
+  team_id: team.id
+  repository: repo.attr(:name)
+  permission: perm
+}
+
+` { doc: "`collaborator(local, repo, user, perm)` - add `user` as a direct
+collaborator on `repo` (a repository handle) with `perm` access."
+    type: "string -> Node -> string -> Permission -> Node" }
+collaborator(local, repo, user, perm): tf.resource("github_repository_collaborator", local) @ {
+  repository: repo.attr(:name)
+  username: user
+  permission: perm
+}
+
+# Actions secrets -----------------------------------------------------
+
+` { doc: "`actions-secret(local, repo, name, value)` - an Actions secret
+on `repo` (a repository handle).  Pass a Terraform variable reference for
+`value` so no secret is committed to the JSON."
+    type: "string -> Node -> string -> string -> Node" }
+actions-secret(local, repo, name, value): tf.resource("github_actions_secret", local) @ {
+  repository: repo.attr(:name)
+  secret_name: name
+  plaintext_value: value
+}

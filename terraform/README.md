@@ -52,6 +52,7 @@ waf.all-of[
 | `cloudflare.eu` | Cloudflare DNS — zone lookup and A/AAAA/CNAME/TXT/MX records (provider **v5**). |
 | `cloudflare-waf.eu` | Cloudflare WAF / rate-limiting — `cloudflare_ruleset` constructors plus a wirefilter expression builder (`all-of`, `path-prefix`, `negate`, `country-in`, ...). |
 | `cloudflare-workers.eu` | Cloudflare Workers dev platform — KV / R2 / D1 storage, a `cloudflare_workers_script` with typed `bindings` (KV / R2 / D1 / plain-text / secret / service), and `cloudflare_workers_route`. Bindings thread the storage handles' apply-time ids. |
+| `github.eu` | GitHub (provider **v6**, `integrations/github`) — repositories, branch protection (by repo node id), teams + repository access, collaborators, and Actions secrets. The first non-Cloudflare provider — same `tf.eu` core, confirming it is genuinely provider-agnostic. |
 
 ## Running
 
@@ -63,11 +64,13 @@ eu check --strict *.eu examples/*.eu           # type-check the modules
 eu -j examples/cloudflare-dns.eu > dns.tf.json # render an example to Terraform JSON
 eu -j examples/cloudflare-waf.eu > waf.tf.json
 eu -j examples/cloudflare-workers.eu > workers.tf.json
+eu -j examples/github.eu > github.tf.json
 terraform init && terraform validate           # offline; no credentials needed
 ```
 
-Credentials are read from `CLOUDFLARE_API_TOKEN` at apply time; no secrets
-appear in the generated JSON.
+Credentials are read from the provider's standard environment variable
+(`CLOUDFLARE_API_TOKEN`, `GITHUB_TOKEN`) at apply time; no secrets appear
+in the generated JSON.
 
 ## Examples
 
@@ -81,14 +84,18 @@ appear in the generated JSON.
   R2 bucket and a D1 database by handle (each binding threads the
   resource's apply-time id), plus a secret from a Terraform variable and a
   route tying the script to a zone.
+- `examples/github.eu` — a repository with everything wired to it by
+  handle: branch protection by the repo's node id, a team's access by the
+  team id and repo name, a collaborator, and an Actions secret from a
+  Terraform variable.
 
 ## Types
 
 The modules are type-annotated and checked with `eu check --strict`
 (eu 0.8). Prose shape descriptions are now checked types: `Node` and
 `Document` in `tf.eu`; `Expr` and `Rule` in the WAF module. Enum-like
-fields are **symbol unions** — `Action` and `Phase` (WAF) and
-`BindingType` (Workers). Symbols are Eucalypt's enum idiom, and they
+fields are **symbol unions** — `Action` and `Phase` (WAF), `BindingType`
+(Workers), and `Permission` (GitHub). Symbols are Eucalypt's enum idiom, and they
 render to the strings Terraform expects at the JSON boundary
 (`:block` → `"block"`), so the source stays idiomatic and a typo is caught
 before `terraform` ever sees it:
@@ -107,10 +114,13 @@ honest. The unions are defined as `types:` aliases (e.g.
 
 **Next:**
 
-- More Cloudflare — Zero Trust / Access, load balancing, account / ops
-  (Workers / KV / R2 / D1 landed in `cloudflare-workers.eu`).
-- Other providers — GitHub, then AWS. The `tf.eu` core is
-  provider-agnostic; a new provider is mostly constructor data entry.
+- AWS — the real test of the core: deeply nested blocks, count /
+  for_each-style fan-out, and many data sources.
+- More Cloudflare — Zero Trust / Access, load balancing, account / ops.
+
+GitHub (`github.eu`) is the first non-Cloudflare provider, confirming the
+`tf.eu` core is genuinely provider-agnostic — adding a provider is mostly
+constructor data entry.
 
 **Possible improvements** (raised, not scheduled):
 

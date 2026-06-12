@@ -1,0 +1,61 @@
+{ doc: "A GitHub repository configured end-to-end, generated as Terraform
+JSON (provider v6, `integrations/github`).
+
+One repository is created, then everything else is wired to it by handle:
+branch protection references the repo's node id; a team, a collaborator
+and an Actions secret reference its name; and the team's access references
+the team's id.  A mistyped reference is a Eucalypt error, not a silently
+broken string.
+
+Render (from the `terraform/` directory):
+
+    eu -j examples/github.eu > github.tf.json
+    terraform init && terraform validate
+
+Credentials come from `GITHUB_TOKEN`, and the secret value is a Terraform
+variable, so nothing sensitive appears in the generated JSON."
+
+  import: ["tf=../tf.eu", "gh=../github.eu"] }
+
+# The organisation (or user) that owns these resources.
+org: "example-org"
+
+# ---- Repository ----------------------------------------------------
+
+repo: gh.repository("app"){
+  name: "app"
+  description: "Example application, configured by Eucalypt"
+  visibility: :public
+  topics: ["terraform", "eucalypt"]
+  has_issues: true
+}
+
+# ---- Branch protection (by repo node id) ---------------------------
+
+# Nested blocks (`required_pull_request_reviews`, `required_status_checks`)
+# are single-element lists in Terraform JSON.
+protect: gh.branch-protection("app-main", repo, "main"){
+  enforce_admins: true
+  required_linear_history: true
+  required_pull_request_reviews: [{ required_approving_review_count: 1, dismiss_stale_reviews: true }]
+  required_status_checks: [{ strict: true, contexts: ["ci/build"] }]
+}
+
+# ---- Team + access, collaborator (by repo name / team id) ----------
+
+team: gh.team("devs"){ name: "developers", description: "App developers" }
+team-access: gh.team-repository("devs-app", team, repo, :push)
+lead: gh.collaborator("app-lead", repo, "octocat", :admin)
+
+# ---- Actions secret (value from a Terraform variable) --------------
+
+deploy-secret: gh.actions-secret("deploy-token", repo, "DEPLOY_TOKEN", "${{var.deploy_token}}")
+
+# ---- Document ------------------------------------------------------
+
+` :main
+main: tf.document[
+  gh.provider-config(org, "~> 6"),
+  tf.variable("deploy_token", { type: "string", sensitive: true }),
+  repo, protect, team, team-access, lead, deploy-secret,
+]
