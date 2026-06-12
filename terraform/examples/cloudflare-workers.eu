@@ -1,0 +1,64 @@
+{ doc: "A Cloudflare Worker wired to its storage, generated as Terraform
+JSON (provider v5).
+
+A KV namespace, an R2 bucket and a D1 database are created, then bound
+into a Worker script by *handle* - each binding threads the storage
+resource's apply-time id, so Terraform builds the dependency graph and a
+mistyped reference is a Eucalypt error.  A route ties the script to a
+zone (the zone handle comes from the DNS module).
+
+Render (from the `terraform/` directory):
+
+    eu -j examples/cloudflare-workers.eu > workers.tf.json
+    terraform init && terraform validate
+
+The secret value is a Terraform variable reference, so no secret appears
+in the generated JSON."
+
+  import: ["tf=../tf.eu", "cf=../cloudflare.eu", "w=../cloudflare-workers.eu"] }
+
+# ---- Account + storage ---------------------------------------------
+
+# Synthetic account id (the value from Cloudflare's own docs examples).
+account: "023e105f4ecef8ad9ca31a8372d0c353"
+
+kv:     w.kv-namespace("config", account, { title: "edge-config" })
+bucket: w.r2-bucket("assets", account, { name: "app-assets", location: "wnam" })
+db:     w.d1-database("orders", account, { name: "orders-db" })
+
+# ---- Worker, bound to all three by handle --------------------------
+
+# A module Worker; `{{` / `}}` are literal braces in the embedded source.
+` { type: "string" }
+worker-source: "export default {{
+  fetch: (req, env) => new Response('hello from ' + env.APP_NAME)
+}}"
+
+worker: w.script("api", account, {
+  script_name: "orders-api"
+  content: worker-source
+  main_module: "worker.js"
+  compatibility_date: "2024-11-01"
+  compatibility_flags: ["nodejs_compat"]
+  bindings: [
+    w.kv-binding("CONFIG", kv),
+    w.r2-binding("ASSETS", bucket),
+    w.d1-binding("DB", db),
+    w.plain-text("APP_NAME", "orders"),
+    w.secret("API_TOKEN", "${{var.api_token}}"),
+  ]
+})
+
+# ---- Route on a zone (handle from the DNS module) ------------------
+
+zone: cf.zone("main", "example.com")
+api-route: w.route("api", zone, "example.com/api/*", worker)
+
+# ---- Document ------------------------------------------------------
+
+` :main
+main: tf.document[
+  cf.provider-config("~> 5"),
+  tf.variable("api_token", { type: "string", sensitive: true }),
+  kv, bucket, db, worker, zone, api-route,
+]

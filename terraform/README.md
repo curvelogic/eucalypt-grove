@@ -51,6 +51,7 @@ waf.all-of[
 | `tf.eu` | Provider-agnostic core: `ref` / handles, `resource` / `data` node constructors, `document` assembly, and the other top-level blocks (`provider`, `terraform-settings`, `variable`, `output`, `locals`). |
 | `cloudflare.eu` | Cloudflare DNS — zone lookup and A/AAAA/CNAME/TXT/MX records (provider **v5**). |
 | `cloudflare-waf.eu` | Cloudflare WAF / rate-limiting — `cloudflare_ruleset` constructors plus a wirefilter expression builder (`all-of`, `path-prefix`, `negate`, `country-in`, ...). |
+| `cloudflare-workers.eu` | Cloudflare Workers dev platform — KV / R2 / D1 storage, a `cloudflare_workers_script` with typed `bindings` (KV / R2 / D1 / plain-text / secret / service), and `cloudflare_workers_route`. Bindings thread the storage handles' apply-time ids. |
 
 ## Running
 
@@ -61,6 +62,7 @@ eu test tests.eu                               # run the invariants
 eu check --strict *.eu examples/*.eu           # type-check the modules
 eu -j examples/cloudflare-dns.eu > dns.tf.json # render an example to Terraform JSON
 eu -j examples/cloudflare-waf.eu > waf.tf.json
+eu -j examples/cloudflare-workers.eu > workers.tf.json
 terraform init && terraform validate           # offline; no credentials needed
 ```
 
@@ -75,6 +77,10 @@ appear in the generated JSON.
 - `examples/cloudflare-waf.eu` — an edge-security baseline (WAF custom
   rules + a rate-limit rule) as `cloudflare_ruleset` resources across
   every zone, with expressions composed from the wirefilter helpers.
+- `examples/cloudflare-workers.eu` — a Worker wired to a KV namespace, an
+  R2 bucket and a D1 database by handle (each binding threads the
+  resource's apply-time id), plus a secret from a Terraform variable and a
+  route tying the script to a zone.
 
 ## Types
 
@@ -90,18 +96,19 @@ waf.rule("blvck", { ... })          # type error: not a valid Action
 waf.ruleset(n, s, { phase: "http_ratelimited", ... })  # type error: not a Phase
 ```
 
-CI type-checks the project alongside the tests, so the annotations stay
-honest. (Discovered while writing them: literal string types in a `type:`
-annotation must use a **c-string** — `` type: c"\"block\" | \"log\"" `` —
-so the `\"` escapes are processed; a plain string leaves the backslashes
-for the type parser.)
+The Workers module adds a literal-union `BindingType`, so a mistyped
+binding kind is caught too. CI type-checks the project alongside the
+tests, so the annotations stay honest. (Literal string types in a `type:`
+annotation use **c-string escapes** for the quotes —
+`` type: c"\"block\" | \"log\"" `` — since a plain string leaves the
+backslashes for the type parser.)
 
 ## Roadmap
 
 **Next:**
 
-- More Cloudflare — dev platform (Workers / KV / R2 / D1), Zero Trust /
-  Access, load balancing, account / ops.
+- More Cloudflare — Zero Trust / Access, load balancing, account / ops
+  (Workers / KV / R2 / D1 landed in `cloudflare-workers.eu`).
 - Other providers — GitHub, then AWS. The `tf.eu` core is
   provider-agnostic; a new provider is mostly constructor data entry.
 
