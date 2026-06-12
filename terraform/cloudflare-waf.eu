@@ -13,7 +13,27 @@ from helpers rather than hand-written.
   - rate-limit                              : a rate-limiting rule
   - custom-firewall / rate-limiting         : zone-scoped entry-point rulesets"
 
-  import: "tf=tf.eu" }
+  requires: ">=0.8"
+  import: "tf=tf.eu"
+
+  types: {
+    # A wirefilter expression - a string in Cloudflare's filter language,
+    # built by composition rather than written by hand.
+    Expr: "string"
+
+    # The rule actions this module emits.  A typo'd action is a type error
+    # rather than a ruleset Terraform silently rejects at apply time.
+    Action: c"\"block\" | \"managed_challenge\" | \"js_challenge\" | \"challenge\" | \"log\" | \"skip\""
+
+    # The `cloudflare_ruleset` entry-point phases (the documented HTTP
+    # request / response phases).  A typo'd phase is a type error.
+    Phase: c"\"http_request_firewall_custom\" | \"http_request_firewall_managed\" | \"http_ratelimit\" | \"http_request_sbfm\" | \"http_request_transform\" | \"http_request_late_transform\" | \"http_response_headers_transform\" | \"http_request_cache_settings\" | \"http_config_settings\" | \"http_request_redirect\" | \"http_request_dynamic_redirect\" | \"http_request_origin\" | \"http_log_custom_fields\""
+
+    # A ruleset rule: a wirefilter `expression` and an `action`, plus the
+    # `ref` / `description` carried for every rule and any action-specific
+    # parameters (`action_parameters`, `ratelimit`) in the open tail.
+    Rule: "{{ref: string, description: string, expression: Expr, action: Action, ..}}"
+  } }
 
 # Wirefilter expression builders --------------------------------------
 #
@@ -22,37 +42,49 @@ from helpers rather than hand-written.
 # which collide with Eucalypt interpolation, so the helpers below hide
 # the escaping (c-strings for `"`, doubled braces for `{` `}`).
 
+` { type: "Expr -> Expr" }
 parens(e): "({e})"
 
+` { type: "string -> Expr" }
 quoted(s): c"\"{s}\""
 
+` { type: "[string] -> Expr" }
 wf-set(items): { body: items str.join-on(" "), o: "{{", c: "}}" }."{o}{body}{c}"
 
-` { doc: "`all-of(exprs)` - conjoin wirefilter expressions with `and`." }
+` { doc: "`all-of(exprs)` - conjoin wirefilter expressions with `and`."
+    type: "[Expr] -> Expr" }
 all-of(es): es map(parens) str.join-on(" and ")
 
-` { doc: "`any-of(exprs)` - disjoin wirefilter expressions with `or`." }
+` { doc: "`any-of(exprs)` - disjoin wirefilter expressions with `or`."
+    type: "[Expr] -> Expr" }
 any-of(es): es map(parens) str.join-on(" or ")
 
-` { doc: "`negate(expr)` - logical `not` of a wirefilter expression." }
+` { doc: "`negate(expr)` - logical `not` of a wirefilter expression."
+    type: "Expr -> Expr" }
 negate(e): "not ({e})"
 
-` { doc: "`host-eq(host)` - request Host header equals `host`." }
+` { doc: "`host-eq(host)` - request Host header equals `host`."
+    type: "string -> Expr" }
 host-eq(h): c"http.host eq \"{h}\""
 
-` { doc: "`path-eq(path)` - request path equals `path`." }
+` { doc: "`path-eq(path)` - request path equals `path`."
+    type: "string -> Expr" }
 path-eq(p): c"http.request.uri.path eq \"{p}\""
 
-` { doc: "`path-prefix(prefix)` - request path starts with `prefix`." }
+` { doc: "`path-prefix(prefix)` - request path starts with `prefix`."
+    type: "string -> Expr" }
 path-prefix(p): c"starts_with(http.request.uri.path, \"{p}\")"
 
-` { doc: "`ip-in(list)` - source IP in a named Cloudflare list (`$list`)." }
+` { doc: "`ip-in(list)` - source IP in a named Cloudflare list (`$list`)."
+    type: "string -> Expr" }
 ip-in(list): "ip.src in ${list}"
 
-` { doc: "`ip-in-cidrs(cidrs)` - source IP in an inline set of CIDRs." }
+` { doc: "`ip-in-cidrs(cidrs)` - source IP in an inline set of CIDRs."
+    type: "[string] -> Expr" }
 ip-in-cidrs(cidrs): { s: cidrs wf-set }."ip.src in {s}"
 
-` { doc: "`country-in(codes)` - visitor country in a set of ISO codes." }
+` { doc: "`country-in(codes)` - visitor country in a set of ISO codes."
+    type: "[string] -> Expr" }
 country-in(codes): { s: codes map(quoted) wf-set }."ip.geoip.country in {s}"
 
 # Rules ---------------------------------------------------------------
@@ -60,6 +92,7 @@ country-in(codes): { s: codes map(quoted) wf-set }."ip.geoip.country in {s}"
 # A rule is a block { ref, description, expression, action, ... }.  `o`
 # carries at least `ref` and `expression`; `description` is optional.
 
+` { type: "Action -> {{..}} -> Rule" }
 rule(act, o): {
   ref: o.ref
   description: o lookup-or(:description, "")
@@ -70,29 +103,36 @@ rule(act, o): {
 block-response(o): o has(:response) then({ action_parameters: { response: o.response } }, {})
 
 ` { doc: "`block(o)` - block matching requests.  Optional `o.response`
-(status_code, content_type, content) sets a custom response body." }
+(status_code, content_type, content) sets a custom response body."
+    type: "{{..}} -> Rule" }
 block(o): rule("block", o) << block-response(o)
 
-` { doc: "`managed-challenge(o)` - present a managed challenge." }
+` { doc: "`managed-challenge(o)` - present a managed challenge."
+    type: "{{..}} -> Rule" }
 managed-challenge(o): rule("managed_challenge", o)
 
-` { doc: "`js-challenge(o)` - present a JavaScript challenge." }
+` { doc: "`js-challenge(o)` - present a JavaScript challenge."
+    type: "{{..}} -> Rule" }
 js-challenge(o): rule("js_challenge", o)
 
-` { doc: "`interactive-challenge(o)` - present an interactive challenge." }
+` { doc: "`interactive-challenge(o)` - present an interactive challenge."
+    type: "{{..}} -> Rule" }
 interactive-challenge(o): rule("challenge", o)
 
-` { doc: "`log(o)` - log matching requests (Enterprise)." }
+` { doc: "`log(o)` - log matching requests (Enterprise)."
+    type: "{{..}} -> Rule" }
 log(o): rule("log", o)
 
 ` { doc: "`skip(o)` - skip rules / phases / products; `o.skip` is the
-`action_parameters` block, e.g. a `phases` list or `ruleset: current`." }
+`action_parameters` block, e.g. a `phases` list or `ruleset: current`."
+    type: "{{..}} -> Rule" }
 skip(o): rule("skip", o) << { action_parameters: o.skip }
 
 ` { doc: "`rate-limit(o)` - a rate-limiting rule.  Keys: `ref`,
 `expression`, optional `action` (default block), and a `ratelimit` block
 (`characteristics` and `requests_per_period` required; `period` defaults
-to 60, `mitigation_timeout` to 600)." }
+to 60, `mitigation_timeout` to 600)."
+    type: "{{..}} -> Rule" }
 rate-limit(o): rule(o lookup-or(:action, "block"), o) << {
   ratelimit: { period: 60, mitigation_timeout: 600 } << o.ratelimit
 }
@@ -102,7 +142,8 @@ rate-limit(o): rule(o lookup-or(:action, "block"), o) << {
 ` { doc: "`ruleset(local, scope, opts)` - a `cloudflare_ruleset`.  `scope`
 gives the id key - `zone_id` from a zone handle, or `account_id`; `opts`
 keys: `name`, `phase`, optional `kind` (default zone), `description` and
-`rules`." }
+`rules`."
+    type: "string -> {{..}} -> {{name: string, phase: Phase, rules: [Rule], ..}} -> Node" }
 ruleset(local, scope, opts): tf.resource("cloudflare_ruleset", local, scope << {
   name: opts.name
   kind: opts lookup-or(:kind, "zone")
@@ -112,7 +153,8 @@ ruleset(local, scope, opts): tf.resource("cloudflare_ruleset", local, scope << {
 })
 
 ` { doc: "`custom-firewall(zone, rules)` - a zone's WAF custom-rules
-entry-point ruleset (phase http_request_firewall_custom)." }
+entry-point ruleset (phase http_request_firewall_custom)."
+    type: "Node -> [Rule] -> Node" }
 custom-firewall(zone, rs): ruleset("waf_{zone.name}", { zone_id: zone.id }, {
   name: "Custom firewall rules"
   phase: "http_request_firewall_custom"
@@ -120,7 +162,8 @@ custom-firewall(zone, rs): ruleset("waf_{zone.name}", { zone_id: zone.id }, {
 })
 
 ` { doc: "`rate-limiting(zone, rules)` - a zone's rate-limiting
-entry-point ruleset (phase http_ratelimit)." }
+entry-point ruleset (phase http_ratelimit)."
+    type: "Node -> [Rule] -> Node" }
 rate-limiting(zone, rs): ruleset("ratelimit_{zone.name}", { zone_id: zone.id }, {
   name: "Rate limiting rules"
   phase: "http_ratelimit"

@@ -116,7 +116,7 @@ test-rule: {
 
 ` { target: :test-ruleset }
 test-ruleset: {
-  z: { name: "main", id: "${{data.cloudflare_zone.main.id}}" }
+  z: zone("main", "example.com")
   rs: custom-firewall(z, [block{ ref: "r1", expression: "ip.src eq 1.1.1.1" }])
   doc: document[rs]
   cfr: doc.resource.cloudflare_ruleset.waf_main

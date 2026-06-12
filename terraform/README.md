@@ -58,6 +58,7 @@ From this directory:
 
 ```sh
 eu test tests.eu                               # run the invariants
+eu check --strict *.eu examples/*.eu           # type-check the modules
 eu -j examples/cloudflare-dns.eu > dns.tf.json # render an example to Terraform JSON
 eu -j examples/cloudflare-waf.eu > waf.tf.json
 terraform init && terraform validate           # offline; no credentials needed
@@ -75,17 +76,29 @@ appear in the generated JSON.
   rules + a rate-limit rule) as `cloudflare_ruleset` resources across
   every zone, with expressions composed from the wirefilter helpers.
 
+## Types
+
+The modules are type-annotated and checked with `eu check --strict`
+(eu 0.8). Prose shape descriptions are now checked types: `Node` and
+`Document` in `tf.eu`; `Expr` and `Rule` plus literal-union `Action` and
+`Phase` types in the Cloudflare modules. Constructor inputs and the
+handle surface carry their real shapes, so a typo is caught before
+`terraform` ever sees it:
+
+```eu
+waf.rule("blvck", { ... })          # type error: not a valid Action
+waf.ruleset(n, s, { phase: "http_ratelimited", ... })  # type error: not a Phase
+```
+
+CI type-checks the project alongside the tests, so the annotations stay
+honest. (Discovered while writing them: literal string types in a `type:`
+annotation must use a **c-string** — `` type: c"\"block\" | \"log\"" `` —
+so the `\"` escapes are processed; a plain string leaves the backslashes
+for the type parser.)
+
 ## Roadmap
 
-**Next — a library-wide type pass** (planned for eu 0.8): replace the
-prose shape descriptions with checked types — `Node` / `Document` in
-`tf.eu`, `Rule` / `Expr` and literal-union `action` / `phase` types in the
-Cloudflare modules, so a typo'd action or phase is a type error. Done as
-one coherent layer, not module by module. While there, swap the local
-`select` helper in `cloudflare.eu` for the prelude `select` that lands in
-0.8.
-
-**Then:**
+**Next:**
 
 - More Cloudflare — dev platform (Workers / KV / R2 / D1), Zero Trust /
   Access, load balancing, account / ops.

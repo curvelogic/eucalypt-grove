@@ -1,4 +1,4 @@
-"Provider-agnostic core for generating Terraform JSON configuration
+{ doc: "Provider-agnostic core for generating Terraform JSON configuration
 (`*.tf.json`) from Eucalypt.
 
 A Terraform document is a block whose top-level keys are `terraform`,
@@ -16,6 +16,21 @@ Terraform's dependency graph.
 
 In other words Eucalypt replaces HCL *authoring*; Terraform keeps its
 runtime graph, state and providers."
+
+  requires: ">=0.8"
+
+  types: {
+    # A resource / data handle: the Terraform `body` plus a typed reference
+    # surface.  `.id` / `.attr(a)` / `.address` read through the handle, so
+    # naming a downstream attribute is the ergonomic win - a typo is a
+    # Eucalypt type error rather than a silently broken `"${...}"` string.
+    Node: "{{tf_kind: symbol, type: string, name: string, body: block, address: string, id: string, ..}}"
+
+    # An assembled Terraform document - a block of top-level sections
+    # (`resource`, `data`, `provider`, `variable`, `output`, `locals`,
+    # `terraform`), each collecting its nodes / fragments.
+    Document: "block"
+  } }
 
 # References ---------------------------------------------------------
 
@@ -38,7 +53,8 @@ ref(path): { o: "${{" c: "}}" }."{o}{path}{c}"
 
 ` { doc: "`resource(type, name, body)` - a managed-resource node.  The
 returned handle exposes `.id`, `.attr(a)` and `.address`, and carries
-the attribute `body` for `document` to assemble." }
+the attribute `body` for `document` to assemble."
+    type: "string -> string -> block -> Node" }
 resource(t, n, b): {
   tf_kind: :resource
   type: t
@@ -51,7 +67,8 @@ resource(t, n, b): {
 
 ` { doc: "`data(type, name, body)` - a data-source node.  Like
 `resource` but the address is prefixed with `data.` and references
-resolve through the `data.` namespace." }
+resolve through the `data.` namespace."
+    type: "string -> string -> block -> Node" }
 data(t, n, b): {
   tf_kind: :data
   type: t
@@ -64,12 +81,15 @@ data(t, n, b): {
 
 # Document assembly --------------------------------------------------
 
+` { type: "Node -> block" }
 node-fragment(node): {
   named: block[[node.name sym, node.body]]
   typed: block[[node.type sym, named]]
   result: block[[node.tf_kind, typed]]
 }.result
 
+# `item` is a node or a plain fragment block; the `tf_kind` tag
+# discriminates, so the parameter stays gradual (`any`).
 to-fragment(item): item has(:tf_kind) then(node-fragment(item), item)
 
 ` { doc: "`document(items)` - assemble a list of nodes and / or fragment
@@ -77,33 +97,41 @@ blocks into one Terraform document by deep-merging them.  Nodes (from
 `resource` / `data`) expand into nested resource / type / name shape;
 plain fragment blocks (from `provider`, `terraform-settings`,
 `variable`, `output`, ...) are merged as-is.  Resources of the same
-type collect under a single key." }
+type collect under a single key."
+    type: "[any] -> Document" }
 document(items): items map(to-fragment) foldl(deep-merge, {})
 
 # Other top-level blocks ---------------------------------------------
 
-` { doc: "`provider(name, config)` - a provider-configuration fragment." }
+` { doc: "`provider(name, config)` - a provider-configuration fragment."
+    type: "string -> block -> Document" }
 provider(name, config): { provider: block[[name sym, config]] }
 
 ` { doc: "`terraform-settings(config)` - the top-level `terraform`
-block, e.g. `required_providers` and backend configuration." }
+block, e.g. `required_providers` and backend configuration."
+    type: "block -> Document" }
 terraform-settings(config): { terraform: config }
 
 ` { doc: "`required-providers(block)` - convenience wrapper producing a
-`terraform.required_providers` fragment." }
+`terraform.required_providers` fragment."
+    type: "block -> Document" }
 required-providers(b): { terraform: { required_providers: b } }
 
-` { doc: "`variable(name, config)` - an input-variable fragment." }
+` { doc: "`variable(name, config)` - an input-variable fragment."
+    type: "string -> block -> Document" }
 variable(name, config): { variable: block[[name sym, config]] }
 
-` { doc: "`output(name, value)` - an output-value fragment." }
+` { doc: "`output(name, value)` - an output-value fragment."
+    type: "string -> any -> Document" }
 output(name, v): { output: block[[name sym, { value: v }]] }
 
 ` { doc: "`locals(block)` - a `locals` fragment from a block of
-name / value pairs." }
+name / value pairs."
+    type: "block -> Document" }
 locals(b): { locals: b }
 
 ` { doc: "`depends-on(nodes)` - a bare address list for a resource's
-`depends_on` (Terraform expects unquoted references here)." }
+`depends_on` (Terraform expects unquoted references here)."
+    type: "[Node] -> [string]" }
 depends-on(nodes): nodes map(.address)
 
