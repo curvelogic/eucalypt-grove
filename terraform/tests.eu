@@ -1,0 +1,128 @@
+# tests.eu — invariants for the Terraform-JSON core (tf.eu) and the
+# Cloudflare DNS (cloudflare.eu) and WAF (cloudflare-waf.eu) modules.
+#
+# Run with: eu test tests.eu
+{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu"] }
+
+# ---- Core: references, handles, document assembly -------------------
+
+` { target: :test-ref }
+test-ref: {
+  α: ref("aws_vpc.main.id") = "${{aws_vpc.main.id}}"
+  β: ref("data.cloudflare_zone.main.id") = "${{data.cloudflare_zone.main.id}}"
+  RESULT: (α ∧ β) then(:PASS, :FAIL)
+}
+
+` { target: :test-handle }
+test-handle: {
+  vpc: resource("aws_vpc", "main", { cidr_block: "10.0.0.0/16" })
+  α: vpc.id = "${{aws_vpc.main.id}}"
+  β: vpc.attr(:arn) = "${{aws_vpc.main.arn}}"
+  γ: vpc.address = "aws_vpc.main"
+  δ: vpc.body.cidr_block = "10.0.0.0/16"
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+` { target: :test-core-document }
+test-core-document: {
+  a: resource("aws_subnet", "a", { cidr_block: "10.0.1.0/24" })
+  b: resource("aws_subnet", "b", { cidr_block: "10.0.2.0/24" })
+  z: data("cloudflare_zone", "main", { name: "example.com" })
+  doc: document[a, b, z]
+  expected: {
+    resource: { aws_subnet: { a: { cidr_block: "10.0.1.0/24" }
+                              b: { cidr_block: "10.0.2.0/24" } } }
+    data: { cloudflare_zone: { main: { name: "example.com" } } }
+  }
+  RESULT: (doc = expected) then(:PASS, :FAIL)
+}
+
+` { target: :test-fragments }
+test-fragments: {
+  doc: document[
+    provider("cloudflare", {}),
+    required-providers{ cloudflare: { source: "cloudflare/cloudflare" } },
+    output("zone_id", "data.cloudflare_zone.main.id" ref),
+  ]
+  α: doc.provider.cloudflare = {}
+  β: doc.terraform.required_providers.cloudflare.source = "cloudflare/cloudflare"
+  γ: doc.output.zone_id.value = "${{data.cloudflare_zone.main.id}}"
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
+
+# ---- DNS records ---------------------------------------------------
+
+` { target: :test-record }
+test-record: {
+  z: zone("main", "example.com")
+  rec: a(z, "www", "203.0.113.10")
+  α: rec.type = "cloudflare_dns_record"
+  β: rec.name = "a_main_www"
+  γ: rec.body.zone_id = "${{data.cloudflare_zone.main.id}}"
+  δ: rec.body = { zone_id: "${{data.cloudflare_zone.main.id}}"
+                  name: "www"  type: "A"  content: "203.0.113.10"  ttl: 1 }
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+` { target: :test-apex-and-mx }
+test-apex-and-mx: {
+  z: zone("main", "example.com")
+  apex: a(z, "@", "203.0.113.1")
+  mail: mx(z, "@", 10, "mail.example.com")
+  α: apex.name = "a_main_root"
+  β: mail.name = "mx_main_root_10"
+  γ: mail.body.priority = 10
+  δ: mail.body.type = "MX"
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+` { target: :test-dns-document }
+test-dns-document: {
+  z: zone("main", "example.com")
+  doc: document[z, a(z, "www", "203.0.113.10"), cname(z, "blog", "www")]
+  α: doc.data.cloudflare_zone.main.filter.name = "example.com"
+  β: doc.resource.cloudflare_dns_record.a_main_www.content = "203.0.113.10"
+  γ: doc.resource.cloudflare_dns_record.cname_main_blog.type = "CNAME"
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
+
+# ---- WAF: expression builder, rules, rulesets ----------------------
+
+` { target: :test-expr }
+test-expr: {
+  α: all-of["a", "b"] = "(a) and (b)"
+  β: any-of["x", "y", "z"] = "(x) or (y) or (z)"
+  γ: negate("ip.src eq 1.2.3.4") = "not (ip.src eq 1.2.3.4)"
+  δ: ip-in("office") = "ip.src in $office"
+  ε: country-in["US", "GB"] = c"ip.geoip.country in \{\"US\" \"GB\"\}"
+  ζ: ip-in-cidrs["192.0.2.0/24"] = "ip.src in {{192.0.2.0/24}}"
+  RESULT: (α ∧ β ∧ γ ∧ δ ∧ ε ∧ ζ) then(:PASS, :FAIL)
+}
+
+` { target: :test-rule }
+test-rule: {
+  r: block{ ref: "r1", description: "Block one IP", expression: "ip.src eq 1.1.1.1" }
+  blocked: block{ ref: "r2", expression: "true",
+                  response: { status_code: 403, content_type: "text/plain", content: "no" } }
+  rl: rate-limit{ ref: "r3", expression: path-eq("/api"),
+                  ratelimit: { characteristics: ["ip.src"], requests_per_period: 100 } }
+  α: r.action = "block"
+  β: r.ref = "r1"
+  γ: blocked.action_parameters.response.status_code = 403
+  δ: rl.ratelimit.requests_per_period = 100
+  ε: rl.ratelimit.period = 60
+  RESULT: (α ∧ β ∧ γ ∧ δ ∧ ε) then(:PASS, :FAIL)
+}
+
+` { target: :test-ruleset }
+test-ruleset: {
+  z: { name: "main", id: "${{data.cloudflare_zone.main.id}}" }
+  rs: custom-firewall(z, [block{ ref: "r1", expression: "ip.src eq 1.1.1.1" }])
+  doc: document[rs]
+  cfr: doc.resource.cloudflare_ruleset.waf_main
+  α: cfr.zone_id = "${{data.cloudflare_zone.main.id}}"
+  β: cfr.phase = "http_request_firewall_custom"
+  γ: cfr.kind = "zone"
+  δ: (cfr.rules head).action = "block"
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
