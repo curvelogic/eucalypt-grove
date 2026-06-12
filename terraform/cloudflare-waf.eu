@@ -33,6 +33,11 @@ from helpers rather than hand-written.
     # `ref` / `description` carried for every rule and any action-specific
     # parameters (`action_parameters`, `ratelimit`) in the open tail.
     Rule: "{{ref: string, description: string, expression: Expr, action: Action, ..}}"
+
+    # The input a rule constructor reads: a `ref` and an `expression`, with
+    # `description` and any per-action keys (`response`, `skip`, ...) optional
+    # in the open tail.
+    RuleInput: "{{ref: string, expression: Expr, ..}}"
   } }
 
 # Wirefilter expression builders --------------------------------------
@@ -92,7 +97,7 @@ country-in(codes): { s: codes map(quoted) wf-set }."ip.geoip.country in {s}"
 # A rule is a block { ref, description, expression, action, ... }.  `o`
 # carries at least `ref` and `expression`; `description` is optional.
 
-` { type: "Action -> {{..}} -> Rule" }
+` { type: "Action -> RuleInput -> Rule" }
 rule(act, o): {
   ref: o.ref
   description: o lookup-or(:description, "")
@@ -104,35 +109,35 @@ block-response(o): o has(:response) then({ action_parameters: { response: o.resp
 
 ` { doc: "`block(o)` - block matching requests.  Optional `o.response`
 (status_code, content_type, content) sets a custom response body."
-    type: "{{..}} -> Rule" }
+    type: "RuleInput -> Rule" }
 block(o): rule("block", o) << block-response(o)
 
 ` { doc: "`managed-challenge(o)` - present a managed challenge."
-    type: "{{..}} -> Rule" }
+    type: "RuleInput -> Rule" }
 managed-challenge(o): rule("managed_challenge", o)
 
 ` { doc: "`js-challenge(o)` - present a JavaScript challenge."
-    type: "{{..}} -> Rule" }
+    type: "RuleInput -> Rule" }
 js-challenge(o): rule("js_challenge", o)
 
 ` { doc: "`interactive-challenge(o)` - present an interactive challenge."
-    type: "{{..}} -> Rule" }
+    type: "RuleInput -> Rule" }
 interactive-challenge(o): rule("challenge", o)
 
 ` { doc: "`log(o)` - log matching requests (Enterprise)."
-    type: "{{..}} -> Rule" }
+    type: "RuleInput -> Rule" }
 log(o): rule("log", o)
 
 ` { doc: "`skip(o)` - skip rules / phases / products; `o.skip` is the
 `action_parameters` block, e.g. a `phases` list or `ruleset: current`."
-    type: "{{..}} -> Rule" }
+    type: "{{ref: string, expression: Expr, skip: block, ..}} -> Rule" }
 skip(o): rule("skip", o) << { action_parameters: o.skip }
 
 ` { doc: "`rate-limit(o)` - a rate-limiting rule.  Keys: `ref`,
 `expression`, optional `action` (default block), and a `ratelimit` block
 (`characteristics` and `requests_per_period` required; `period` defaults
 to 60, `mitigation_timeout` to 600)."
-    type: "{{..}} -> Rule" }
+    type: "{{ref: string, expression: Expr, ratelimit: {{characteristics: [string], requests_per_period: number, ..}}, ..}} -> Rule" }
 rate-limit(o): rule(o lookup-or(:action, "block"), o) << {
   ratelimit: { period: 60, mitigation_timeout: 600 } << o.ratelimit
 }

@@ -28,8 +28,8 @@ runtime graph, state and providers."
 
     # An assembled Terraform document - a block of top-level sections
     # (`resource`, `data`, `provider`, `variable`, `output`, `locals`,
-    # `terraform`), each collecting its nodes / fragments.
-    Document: "block"
+    # `terraform`), each a block collecting its nodes / fragments.
+    Document: "Dict(block)"
   } }
 
 # References ---------------------------------------------------------
