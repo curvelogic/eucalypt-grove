@@ -1,0 +1,78 @@
+{ doc: "Cloudflare resource constructors for the Terraform-JSON core
+(`tf.eu`).
+
+Targets the Cloudflare Terraform provider v5 (`cloudflare_dns_record`
+with a `content` attribute; the zone data source is filtered by name).
+
+Cloudflare configuration is almost entirely resolvable at generation
+time (DNS records, zone settings and rules are flat data), which makes
+it an especially good fit for Eucalypt: the only cross-reference needed
+is the zone id, obtained from a `zone` data-source handle."
+
+  import: "tf=tf.eu" }
+
+# Provider ------------------------------------------------------------
+
+` { doc: "`provider-config(version)` - a `terraform.required_providers`
+plus an empty `provider` block.  Credentials come from the standard
+`CLOUDFLARE_API_TOKEN` environment variable, so no secrets appear in the
+generated JSON." }
+provider-config(ver): tf.document[
+  tf.required-providers{
+    cloudflare: { source: "cloudflare/cloudflare", version: ver }
+  },
+  tf.provider("cloudflare", {}),
+]
+
+# Zone data source ----------------------------------------------------
+
+` { doc: "`zone(local-name, domain)` - look up a Cloudflare zone by
+domain name as a data source.  Use the returned handle's `.id` as the
+`zone_id` of records." }
+zone(local-name, domain): tf.data("cloudflare_zone", local-name, { filter: { name: domain } })
+
+# Local-name helpers --------------------------------------------------
+
+dns-label(name): name = "@" then("root", name str.replace("[^A-Za-z0-9]", "_"))
+
+local-name(prefix, ztag, name, suffix): { label: name dns-label }."{prefix}_{ztag}_{label}{suffix}"
+
+# `select` keeps only the named keys of a block; due in the prelude at 0.8.
+select(ks, b): b filter-items(by-key(∈ set.from-list(ks))) block
+
+optionals(o): { ttl: 1 } (o select[:ttl, :proxied, :priority])
+
+# Record constructors -------------------------------------------------
+
+` { doc: "`record(o)` - a generic `cloudflare_dns_record` from a block
+with keys `zone` (a zone handle), `name`, `type` and `value`, plus
+optional `ttl`, `proxied`, `priority` and `suffix`.  The Terraform local
+name is derived as `type_zone_name` (`@` becomes `root`, other
+punctuation becomes `_`).  Local names must be unique, so when several
+records share a type and name (e.g. multiple MX or round-robin A
+records) pass a distinguishing `suffix`; otherwise they collide and all
+but one are lost." }
+record(o): tf.resource(
+  "cloudflare_dns_record",
+  local-name(o.type str.to-lower, o.zone.name, o.name, o lookup-or(:suffix, "")),
+  { zone_id: o.zone.id  name: o.name  type: o.type  content: o.value }
+    << optionals(o))
+
+` { doc: "`a(zone, name, value)` - an A record." }
+a(z, n, v): record{ zone: z, name: n, type: "A", value: v }
+
+` { doc: "`aaaa(zone, name, value)` - an AAAA record." }
+aaaa(z, n, v): record{ zone: z, name: n, type: "AAAA", value: v }
+
+` { doc: "`cname(zone, name, target)` - a CNAME record." }
+cname(z, n, target): record{ zone: z, name: n, type: "CNAME", value: target }
+
+` { doc: "`txt(zone, name, value)` - a TXT record." }
+txt(z, n, v): record{ zone: z, name: n, type: "TXT", value: v }
+
+` { doc: "`mx(zone, name, priority, value)` - an MX record.  The
+priority is folded into the local name so several MX records may share a
+name." }
+mx(z, n, prio, v): record{ zone: z, name: n, type: "MX", value: v,
+                           priority: prio, suffix: "_{prio}" }
+

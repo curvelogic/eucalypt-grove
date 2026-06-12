@@ -1,0 +1,100 @@
+# Terraform from Eucalypt
+
+> A compact eucalypt model → verbose **Terraform JSON** (`*.tf.json`) that
+> `terraform` plans and applies directly.
+
+## The corpus
+
+Terraform configuration: DNS records, WAF rulesets, and the rest of a
+cloud estate. People author this as HCL, or — when generating it — as
+`*.tf.json`, which Terraform reads natively. Both are large, repetitive
+and interlinked, and they must stay consistent with each other.
+
+## The pain
+
+HCL is awkward to *author* at scale: looping needs `count` / `for_each`
+gymnastics, `dynamic` blocks and modules stand in for real functions, and
+there are no first-class data structures, so the same values get repeated
+across hundreds of resources. Generating `*.tf.json` by hand is worse —
+it is verbose and the cross-references between resources are
+stringly-typed (`"${aws_vpc.main.id}"`), so a typo fails late.
+
+## The eucalypt approach
+
+Eucalypt replaces HCL *authoring*; Terraform keeps its runtime graph,
+state and providers. The split is deliberate:
+
+- Values known at **generation** time (names, counts, tags, CIDR maths,
+  zone / region fan-out) are computed in eucalypt and emitted as literal
+  JSON.
+- Values that only exist after **apply** (resource ids, ARNs) stay as
+  Terraform `${...}` references, emitted through *handles*.
+
+A constructor returns a handle, and downstream attributes are read
+through it — `zone.id` becomes `"${data.cloudflare_zone.main.id}"`, and a
+typo (`zone.idd`) is a eucalypt error rather than a silently broken
+string. For Cloudflare's WAF, wirefilter expressions are *composed* from
+helpers rather than hand-written:
+
+```eu
+waf.all-of[
+  waf.path-prefix("/admin"),
+  waf.negate(waf.ip-in-cidrs(office-cidrs)),
+]
+# → (starts_with(http.request.uri.path, "/admin")) and (not (ip.src in {203.0.113.0/24 ...}))
+```
+
+## Modules
+
+| File | |
+|------|---|
+| `tf.eu` | Provider-agnostic core: `ref` / handles, `resource` / `data` node constructors, `document` assembly, and the other top-level blocks (`provider`, `terraform-settings`, `variable`, `output`, `locals`). |
+| `cloudflare.eu` | Cloudflare DNS — zone lookup and A/AAAA/CNAME/TXT/MX records (provider **v5**). |
+| `cloudflare-waf.eu` | Cloudflare WAF / rate-limiting — `cloudflare_ruleset` constructors plus a wirefilter expression builder (`all-of`, `path-prefix`, `negate`, `country-in`, ...). |
+
+## Running
+
+From this directory:
+
+```sh
+eu test tests.eu                               # run the invariants
+eu -j examples/cloudflare-dns.eu > dns.tf.json # render an example to Terraform JSON
+eu -j examples/cloudflare-waf.eu > waf.tf.json
+terraform init && terraform validate           # offline; no credentials needed
+```
+
+Credentials are read from `CLOUDFLARE_API_TOKEN` at apply time; no secrets
+appear in the generated JSON.
+
+## Examples
+
+- `examples/cloudflare-dns.eu` — a handful of records defined once and
+  fanned across every zone: two domains × eight records → sixteen
+  `cloudflare_dns_record` resources, each wired to the right zone handle.
+- `examples/cloudflare-waf.eu` — an edge-security baseline (WAF custom
+  rules + a rate-limit rule) as `cloudflare_ruleset` resources across
+  every zone, with expressions composed from the wirefilter helpers.
+
+## Roadmap
+
+**Next — a library-wide type pass** (planned for eu 0.8): replace the
+prose shape descriptions with checked types — `Node` / `Document` in
+`tf.eu`, `Rule` / `Expr` and literal-union `action` / `phase` types in the
+Cloudflare modules, so a typo'd action or phase is a type error. Done as
+one coherent layer, not module by module. While there, swap the local
+`select` helper in `cloudflare.eu` for the prelude `select` that lands in
+0.8.
+
+**Then:**
+
+- More Cloudflare — dev platform (Workers / KV / R2 / D1), Zero Trust /
+  Access, load balancing, account / ops.
+- Other providers — GitHub, then AWS. The `tf.eu` core is
+  provider-agnostic; a new provider is mostly constructor data entry.
+
+**Possible improvements** (raised, not scheduled):
+
+- A `merge-with` / `deep-merge-with` prelude primitive, and a
+  collision-detecting `document` — a duplicate resource address should be
+  a typed error, not a silently dropped resource.
+- `terraform validate` in CI, against the real provider schemas.
