@@ -22,9 +22,9 @@ in the generated JSON."
 # Synthetic account id (the value from Cloudflare's own docs examples).
 account: "023e105f4ecef8ad9ca31a8372d0c353"
 
-kv:     w.kv-namespace("config", account, { title: "edge-config" })
-bucket: w.r2-bucket("assets", account, { name: "app-assets", location: "wnam" })
-db:     w.d1-database("orders", account, { name: "orders-db" })
+kv:     w.kv-namespace("config", account){ title: "edge-config" }
+bucket: w.r2-bucket("assets", account){ name: "app-assets", location: "wnam" }
+db:     w.d1-database("orders", account){ name: "orders-db" }
 
 # ---- Worker, bound to all three by handle --------------------------
 
@@ -34,7 +34,7 @@ worker-source: "export default {{
   fetch: (req, env) => new Response('hello from ' + env.APP_NAME)
 }}"
 
-worker: w.script("api", account, {
+worker: w.script("api", account){
   script_name: "orders-api"
   content: worker-source
   main_module: "worker.js"
@@ -47,7 +47,7 @@ worker: w.script("api", account, {
     w.plain-text("APP_NAME", "orders"),
     w.secret("API_TOKEN", "${{var.api_token}}"),
   ]
-})
+}
 
 # ---- Route on a zone (handle from the DNS module) ------------------
 

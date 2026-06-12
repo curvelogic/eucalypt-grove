@@ -38,23 +38,20 @@ cross-references stay inside Terraform's dependency graph and a typo
 `opts` carries `title` (required).  The handle's `.id` is the
 `namespace_id` a `kv-binding` references."
     type: "string -> string -> {{title: string, ..}} -> Node" }
-kv-namespace(local, account, opts): tf.resource("cloudflare_workers_kv_namespace", local,
-  { account_id: account } << opts)
+kv-namespace(local, account, opts): tf.resource("cloudflare_workers_kv_namespace", local) @ { account_id: account } << opts
 
 ` { doc: "`r2-bucket(local, account, opts)` - an R2 bucket.  `opts`
 carries `name` (required) and optional `location`, `storage_class`,
 `jurisdiction`.  An `r2-binding` references it by name."
     type: "string -> string -> {{name: string, ..}} -> Node" }
-r2-bucket(local, account, opts): tf.resource("cloudflare_r2_bucket", local,
-  { account_id: account } << opts)
+r2-bucket(local, account, opts): tf.resource("cloudflare_r2_bucket", local) @ { account_id: account } << opts
 
 ` { doc: "`d1-database(local, account, opts)` - a D1 database.  `opts`
 carries `name` (required) and optional `primary_location_hint`,
 `jurisdiction`.  The handle's `.id` is the database id a `d1-binding`
 references."
     type: "string -> string -> {{name: string, ..}} -> Node" }
-d1-database(local, account, opts): tf.resource("cloudflare_d1_database", local,
-  { account_id: account } << opts)
+d1-database(local, account, opts): tf.resource("cloudflare_d1_database", local) @ { account_id: account } << opts
 
 # Bindings ------------------------------------------------------------
 #
@@ -94,18 +91,13 @@ service-binding(var, target): { name: var, type: :service, service: target }
 `opts` keys: `script_name` and `content` (required); optional `bindings`
 (default `[]`), `compatibility_date`, `compatibility_flags`, `main_module`."
     type: "string -> string -> {{script_name: string, content: string, ..}} -> Node" }
-script(local, account, opts): tf.resource("cloudflare_workers_script", local, {
-  account_id: account
-  script_name: opts.script_name
-  content: opts.content
-  bindings: opts lookup-or(:bindings, [])
-} << (opts select[:compatibility_date, :compatibility_flags, :main_module]))
+script(local, account, opts): tf.resource("cloudflare_workers_script", local) @ { account_id: account, bindings: [] } << opts
 
 ` { doc: "`route(local, zone, pattern, worker)` - a `cloudflare_workers_route`
 running `worker` (a script handle) for requests matching `pattern` on
 `zone` (a zone handle)."
     type: "string -> Node -> string -> Node -> Node" }
-route(local, zone, pat, worker): tf.resource("cloudflare_workers_route", local){
+route(local, zone, pat, worker): tf.resource("cloudflare_workers_route", local) @ {
   zone_id: zone.id
   pattern: pat
   script: worker.attr(:script_name)
