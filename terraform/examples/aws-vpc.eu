@@ -1,0 +1,81 @@
+{ doc: "An AWS VPC networking baseline, generated as Terraform JSON
+(provider v6, `hashicorp/aws`).
+
+One compact model expands into a working public-subnet tier: a VPC, an
+internet gateway, a public route table with a default route, a security
+group, and one subnet per availability zone - each with a CIDR and an AZ
+computed at generation time, then associated with the route table.  This
+is the `count` / `for_each` fan-out that HCL makes awkward, done with an
+ordinary `map`.
+
+Everything downstream is wired to the VPC by handle, so a mistyped
+reference is a Eucalypt error rather than a silently broken string.
+
+Render (from the `terraform/` directory):
+
+    eu -j examples/aws-vpc.eu > vpc.tf.json
+    terraform init && terraform validate
+
+Credentials come from the standard AWS environment (`AWS_PROFILE`,
+`AWS_ACCESS_KEY_ID`, ...); nothing sensitive appears in the JSON."
+
+  import: ["tf=../tf.eu", "aws=../aws.eu"] }
+
+# ---- Compact model -------------------------------------------------
+
+region: "eu-west-1"
+
+# Fan the public tier across the first three availability zones - add an
+# index here and a subnet + association appear, CIDR and AZ included.
+azs-wanted: [0, 1, 2]
+
+# ---- Network -------------------------------------------------------
+
+azs: aws.availability-zones("available")
+vpc: aws.vpc("main"){ cidr_block: "10.0.0.0/16", tags: { Name: "main" } }
+igw: aws.internet-gateway("main", vpc)
+
+# One public subnet per wanted AZ: a generation-time CIDR (10.0.i.0/24)
+# and the i-th availability zone, wired to the VPC by handle.
+public-subnet(i): aws.subnet("public-{i}", vpc){
+  cidr_block: "10.0.{i}.0/24"
+  availability_zone: azs.attr("names[{i}]")
+  map_public_ip_on_launch: true
+  tags: { Name: "public-{i}" }
+}
+public-subnets: azs-wanted map(public-subnet)
+
+# ---- Routing -------------------------------------------------------
+
+public-rt: aws.route-table("public", vpc){ tags: { Name: "public" } }
+internet-route: aws.route("internet", public-rt, "0.0.0.0/0", { gateway_id: igw.id })
+
+# Associate every public subnet with the public route table (keyed off
+# the subnet handle's own name, so no index bookkeeping).
+associate(s): aws.route-table-association(s.name, s, public-rt)
+associations: public-subnets map(associate)
+
+# ---- Security group ------------------------------------------------
+
+web-sg: aws.security-group("web", vpc){
+  name: "web"
+  description: "Public web tier: HTTP/HTTPS in, all out"
+  ingress: [
+    { from_port: 80, to_port: 80, protocol: "tcp", cidr_blocks: ["0.0.0.0/0"], description: "HTTP" },
+    { from_port: 443, to_port: 443, protocol: "tcp", cidr_blocks: ["0.0.0.0/0"], description: "HTTPS" },
+  ]
+  egress: [
+    { from_port: 0, to_port: 0, protocol: "-1", cidr_blocks: ["0.0.0.0/0"], description: "all outbound" },
+  ]
+}
+
+# ---- Document ------------------------------------------------------
+
+all-nodes: concat[
+  [vpc, igw, public-rt, internet-route, web-sg],
+  public-subnets,
+  associations,
+]
+
+` :main
+main: tf.document(aws.provider-config(region, "~> 6") ‖ all-nodes)

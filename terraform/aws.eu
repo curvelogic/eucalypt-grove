@@ -1,0 +1,102 @@
+{ doc: "AWS resource constructors for the Terraform-JSON core (`tf.eu`),
+targeting the AWS provider v6 (`hashicorp/aws`).
+
+This first AWS module is the VPC networking stack - the canonical test of
+the handle pattern at scale.  A VPC handle threads its id into subnets,
+the internet gateway, route tables and security groups; a route-table
+handle threads its id into routes and associations; a subnet handle
+threads its id into associations.  Everything except the apply-time ids
+is computed at *generation* time - in particular the subnet CIDRs and the
+availability-zone fan-out (see `examples/aws-vpc.eu`), which is where
+Eucalypt earns its keep over HCL `count` / `for_each`.
+
+Credentials come from the standard AWS environment (`AWS_PROFILE`,
+`AWS_ACCESS_KEY_ID`, ...), so no secrets appear in the generated JSON.
+
+  - provider-config           : provider + required_providers
+  - availability-zones        : the aws_availability_zones data source
+  - vpc                       : an aws_vpc
+  - subnet                    : an aws_subnet (by vpc id)
+  - internet-gateway          : an aws_internet_gateway (by vpc id)
+  - route-table / route       : a route table and a standalone route
+  - route-table-association   : associate a subnet with a route table
+  - security-group            : an aws_security_group with ingress/egress"
+
+  requires: ">=0.8"
+  import: "tf=tf.eu" }
+
+# Provider ------------------------------------------------------------
+
+` { doc: "`provider-config(region, version)` - `required_providers` plus a
+`provider` block pinned to `region`.  Credentials come from the standard
+AWS environment (`AWS_PROFILE`, `AWS_ACCESS_KEY_ID`, ...)."
+    type: "string -> string -> Document" }
+provider-config(reg, ver): tf.document[
+  tf.required-providers{
+    aws: { source: "hashicorp/aws", version: ver }
+  },
+  tf.provider("aws", { region: reg }),
+]
+
+# Data sources --------------------------------------------------------
+
+` { doc: "`availability-zones(local)` - the `aws_availability_zones` data
+source (state `available`).  Reference a zone by index through the
+handle's indexed attribute, e.g. its `names[0]` / `names[1]` attribute."
+    type: "string -> Node" }
+availability-zones(local): tf.data("aws_availability_zones", local, { state: "available" })
+
+# VPC -----------------------------------------------------------------
+
+` { doc: "`vpc(local, opts)` - an `aws_vpc`.  `opts` carries `cidr_block`
+(required) and any VPC attributes (`tags`, `instance_tenancy`, ...); DNS
+support and hostnames default on.  The handle's `.id` wires subnets,
+gateways, route tables and security groups."
+    type: "string -> {{cidr_block: string, ..}} -> Node" }
+vpc(local, opts): tf.resource("aws_vpc", local) @ { enable_dns_support: true, enable_dns_hostnames: true } << opts
+
+# Subnet --------------------------------------------------------------
+
+` { doc: "`subnet(local, vpc, opts)` - an `aws_subnet` in `vpc` (a VPC
+handle).  `opts` carries `cidr_block` (required) plus `availability_zone`,
+`map_public_ip_on_launch`, `tags`, ...  The handle's `.id` wires route-
+table associations."
+    type: "string -> Node -> {{cidr_block: string, ..}} -> Node" }
+subnet(local, vpc, opts): tf.resource("aws_subnet", local) @ { vpc_id: vpc.id } << opts
+
+# Gateways and routing ------------------------------------------------
+
+` { doc: "`internet-gateway(local, vpc)` - an `aws_internet_gateway`
+attached to `vpc` (a VPC handle)."
+    type: "string -> Node -> Node" }
+internet-gateway(local, vpc): tf.resource("aws_internet_gateway", local) @ { vpc_id: vpc.id }
+
+` { doc: "`route-table(local, vpc, opts)` - an `aws_route_table` in `vpc`
+(a VPC handle).  Routes are added as standalone `route` resources rather
+than inline blocks (do not mix the two)."
+    type: "string -> Node -> {{..}} -> Node" }
+route-table(local, vpc, opts): tf.resource("aws_route_table", local) @ { vpc_id: vpc.id } << opts
+
+` { doc: "`route(local, rt, dest, target)` - a standalone `aws_route` in
+`rt` (a route-table handle) for destination CIDR `dest`.  `target` is the
+one-key target block naming the next hop - e.g. a `gateway_id` or a
+`nat_gateway_id` keyed to the relevant handle's id."
+    type: "string -> Node -> string -> {{..}} -> Node" }
+route(local, rt, dest, target): tf.resource("aws_route", local) @ { route_table_id: rt.id, destination_cidr_block: dest } << target
+
+` { doc: "`route-table-association(local, subnet, rt)` - associate
+`subnet` (a subnet handle) with `rt` (a route-table handle)."
+    type: "string -> Node -> Node -> Node" }
+route-table-association(local, subnet, rt): tf.resource("aws_route_table_association", local) @ {
+  subnet_id: subnet.id
+  route_table_id: rt.id
+}
+
+# Security groups -----------------------------------------------------
+
+` { doc: "`security-group(local, vpc, opts)` - an `aws_security_group` in
+`vpc` (a VPC handle).  `opts` carries `name` / `description` and the
+`ingress` / `egress` rule lists (each rule a block with `from_port`,
+`to_port`, `protocol` and a source/destination such as `cidr_blocks`)."
+    type: "string -> Node -> {{..}} -> Node" }
+security-group(local, vpc, opts): tf.resource("aws_security_group", local) @ { vpc_id: vpc.id } << opts

@@ -53,6 +53,7 @@ waf.all-of[
 | `cloudflare-waf.eu` | Cloudflare WAF / rate-limiting — `cloudflare_ruleset` constructors plus a wirefilter expression builder (`all-of`, `path-prefix`, `negate`, `country-in`, ...). |
 | `cloudflare-workers.eu` | Cloudflare Workers dev platform — KV / R2 / D1 storage, a `cloudflare_workers_script` with typed `bindings` (KV / R2 / D1 / plain-text / secret / service), and `cloudflare_workers_route`. Bindings thread the storage handles' apply-time ids. |
 | `github.eu` | GitHub (provider **v6**, `integrations/github`) — repositories, branch protection (by repo node id), teams + repository access, collaborators, and Actions secrets. The first non-Cloudflare provider — same `tf.eu` core, confirming it is genuinely provider-agnostic. |
+| `aws.eu` | AWS (provider **v6**, `hashicorp/aws`) — the VPC networking stack: VPC, subnets, internet gateway, route tables / routes, route-table associations, and security groups with `ingress` / `egress`. Exercises the handle pattern at scale, plus availability-zone fan-out and generation-time CIDRs — all on the same unchanged `tf.eu` core. |
 
 ## Running
 
@@ -65,12 +66,13 @@ eu -j examples/cloudflare-dns.eu > dns.tf.json # render an example to Terraform 
 eu -j examples/cloudflare-waf.eu > waf.tf.json
 eu -j examples/cloudflare-workers.eu > workers.tf.json
 eu -j examples/github.eu > github.tf.json
+eu -j examples/aws-vpc.eu > vpc.tf.json
 terraform init && terraform validate           # offline; no credentials needed
 ```
 
-Credentials are read from the provider's standard environment variable
-(`CLOUDFLARE_API_TOKEN`, `GITHUB_TOKEN`) at apply time; no secrets appear
-in the generated JSON.
+Credentials are read from the provider's standard environment
+(`CLOUDFLARE_API_TOKEN`, `GITHUB_TOKEN`, `AWS_PROFILE` / `AWS_ACCESS_KEY_ID`)
+at apply time; no secrets appear in the generated JSON.
 
 ## Examples
 
@@ -88,6 +90,11 @@ in the generated JSON.
   handle: branch protection by the repo's node id, a team's access by the
   team id and repo name, a collaborator, and an Actions secret from a
   Terraform variable.
+- `examples/aws-vpc.eu` — a VPC networking baseline: one public subnet per
+  availability zone (CIDR and AZ computed at generation time), an internet
+  gateway, a public route table + default route, route-table associations
+  and a web security group — the `count` / `for_each` fan-out done as an
+  ordinary `map`, all wired to the VPC by handle. Renders to 11 resources.
 
 ## Types
 
@@ -110,17 +117,25 @@ CI type-checks the project alongside the tests, so the annotations stay
 honest. The unions are defined as `types:` aliases (e.g.
 `Action: ":block | :log"`).
 
+Not every domain has enums: `aws.eu` networking is free-form CIDRs and
+ports, so its safety comes from the `Node` handle types (a mistyped
+cross-reference is an error) and from required opts fields — `vpc` and
+`subnet` annotate their options as `{{cidr_block: string, ..}}`, so a
+subnet with no CIDR fails `check`.
+
 ## Roadmap
 
 **Next:**
 
-- AWS — the real test of the core: deeply nested blocks, count /
-  for_each-style fan-out, and many data sources.
+- More AWS — IAM, S3, EC2 / Lambda compute, RDS; plus NAT gateways and
+  private subnets to round out `aws-vpc.eu`.
 - More Cloudflare — Zero Trust / Access, load balancing, account / ops.
 
-GitHub (`github.eu`) is the first non-Cloudflare provider, confirming the
-`tf.eu` core is genuinely provider-agnostic — adding a provider is mostly
-constructor data entry.
+With Cloudflare, GitHub and AWS all sharing one unchanged `tf.eu` core,
+the provider-agnostic claim holds in practice — adding a provider is
+mostly constructor data entry. `aws.eu` (VPC networking) is the latest:
+the handle pattern at scale, with availability-zone fan-out and
+generation-time CIDRs done as an ordinary `map`.
 
 **Possible improvements** (raised, not scheduled):
 

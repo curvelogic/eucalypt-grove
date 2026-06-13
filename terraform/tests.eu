@@ -2,7 +2,7 @@
 # Cloudflare DNS (cloudflare.eu) and WAF (cloudflare-waf.eu) modules.
 #
 # Run with: eu test tests.eu
-{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu", "gh=github.eu"] }
+{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu", "gh=github.eu", "aws=aws.eu"] }
 
 # ---- Core: references, handles, document assembly -------------------
 
@@ -221,4 +221,51 @@ test-github-secret: {
   β: body.secret_name = "DEPLOY_TOKEN"
   γ: body.plaintext_value = "${{var.t}}"
   RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
+
+# ---- AWS: VPC-stack wiring, AZ index, SG nested blocks -------------
+
+` { target: :test-aws-wiring }
+test-aws-wiring: {
+  v: aws.vpc("main"){ cidr_block: "10.0.0.0/16" }
+  s: aws.subnet("public-0", v){ cidr_block: "10.0.0.0/24" }
+  igw: aws.internet-gateway("main", v)
+  rt: aws.route-table("public", v){}
+  r: aws.route("internet", rt, "0.0.0.0/0", { gateway_id: igw.id })
+  a: aws.route-table-association("public-0", s, rt)
+  α: s.body.vpc_id = "${{aws_vpc.main.id}}"
+  β: igw.body.vpc_id = "${{aws_vpc.main.id}}"
+  γ: r.body.route_table_id = "${{aws_route_table.public.id}}"
+  δ: r.body.gateway_id = "${{aws_internet_gateway.main.id}}"
+  ε: r.body.destination_cidr_block = "0.0.0.0/0"
+  ζ: a.body.subnet_id = "${{aws_subnet.public-0.id}}"
+  η: a.body.route_table_id = "${{aws_route_table.public.id}}"
+  RESULT: (α ∧ β ∧ γ ∧ δ ∧ ε ∧ ζ ∧ η) then(:PASS, :FAIL)
+}
+
+` { target: :test-aws-az-index }
+test-aws-az-index: {
+  v: aws.vpc("main"){ cidr_block: "10.0.0.0/16" }
+  azs: aws.availability-zones("available")
+  s: aws.subnet("public-2", v){ cidr_block: "10.0.2.0/24", availability_zone: azs.attr("names[2]") }
+  # the data-source handle indexes into its names list
+  α: s.body.availability_zone = "${{data.aws_availability_zones.available.names[2]}}"
+  β: azs.type = "aws_availability_zones"
+  RESULT: (α ∧ β) then(:PASS, :FAIL)
+}
+
+` { target: :test-aws-vpc-sg }
+test-aws-vpc-sg: {
+  v: aws.vpc("main"){ cidr_block: "10.0.0.0/16" }
+  sg: aws.security-group("web", v){
+    ingress: [
+      { from_port: 80, to_port: 80, protocol: "tcp", cidr_blocks: ["0.0.0.0/0"] },
+      { from_port: 443, to_port: 443, protocol: "tcp", cidr_blocks: ["0.0.0.0/0"] },
+    ]
+  }
+  α: v.body.enable_dns_hostnames = true       # generation-time default
+  β: v.body.cidr_block = "10.0.0.0/16"         # opts override
+  γ: sg.body.vpc_id = "${{aws_vpc.main.id}}"
+  δ: (sg.body.ingress map(.from_port)) = [80, 443]   # both rules survive
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
 }
