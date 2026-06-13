@@ -1,0 +1,42 @@
+{ doc: "One base workload, specialised per environment by *overlay* -
+eucalypt's take on the kustomize base/overlay pattern, but with a real
+deep merge instead of strategic-merge YAML.
+
+The base Deployment and Service are defined once.  Each environment is a
+small block of differences (replicas, update strategy) deep-merged onto the
+base `spec`.  `map-values` then renders one manifest per environment, so
+`eu examples/overlays.eu` yields a `dev:` / `prod:` map of ready-to-apply
+documents.
+
+Render (from this directory):
+
+    eu examples/overlays.eu                       # a dev/prod map of manifests
+    eu examples/overlays.eu | yq '.prod' -r       # just the prod manifest"
+
+  import: ["k8s=../k8s.eu"] }
+
+app: "api"
+
+# ---- Base ----------------------------------------------------------
+
+base: k8s.deployment(app, k8s.container(app, "myapp:1.0", { ports: [{ containerPort: 8080 }] }), {})
+svc: k8s.service(app, { ports: [{ port: 80, targetPort: 8080 }] })
+
+# ---- Per-environment overlays (deep-merged onto base.spec) ---------
+
+overlays: {
+  dev: { spec: { replicas: 1 } }
+  prod: {
+    spec: {
+      replicas: 5
+      strategy: { type: "RollingUpdate", rollingUpdate: { maxUnavailable: 0, maxSurge: 2 } }
+    }
+  }
+}
+
+# Each environment: the base deployment with its overlay merged in, plus
+# the shared Service, rendered to one manifest.
+env-manifest(overlay): k8s.manifest([base << overlay, svc])
+
+` :main
+main: overlays map-values(env-manifest)

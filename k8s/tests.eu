@@ -1,0 +1,53 @@
+# tests.eu — invariants for the Kubernetes manifest constructors.
+#
+# Run with: eu test tests.eu
+{ import: "k8s=k8s.eu" }
+
+# ---- Label consistency: the headline -------------------------------
+
+` { target: :test-labels-consistent }
+test-labels-consistent: {
+  d: k8s.deployment("web", k8s.container("web", "nginx:1.27", { ports: [{ containerPort: 80 }] }), { replicas: 2 })
+  s: k8s.service("web", {})
+  ml: d.spec.selector.matchLabels
+  α: ml = { app: "web" }                                      # the selector
+  β: d.spec.template.metadata.labels = ml                     # pod template labels match the selector
+  γ: d.metadata.labels = ml                                    # deployment labels match
+  δ: s.spec.selector = ml                                      # the Service targets exactly these pods
+  ε: d.spec.replicas = 2                                        # overlay deep-merged into spec
+  RESULT: (α ∧ β ∧ γ ∧ δ ∧ ε) then(:PASS, :FAIL)
+}
+
+# ---- Container -----------------------------------------------------
+
+` { target: :test-container }
+test-container: {
+  c: k8s.container("app", "img:1.0", { ports: [{ containerPort: 8080 }] })
+  d: k8s.deployment("app", c, {})
+  α: c = { name: "app"  image: "img:1.0"  ports: [{ containerPort: 8080 }] }
+  β: (d.spec.template.spec.containers head) = c               # the container lands in the pod template
+  RESULT: (α ∧ β) then(:PASS, :FAIL)
+}
+
+# ---- Overlays: deep merge onto the base ----------------------------
+
+` { target: :test-overlay }
+test-overlay: {
+  base: k8s.deployment("api", k8s.container("api", "img:1", {}), {})
+  prod: base << { spec: { replicas: 5 } }
+  α: base.spec.replicas = 1                                    # default
+  β: prod.spec.replicas = 5                                    # overlay wins
+  γ: prod.spec.selector.matchLabels = { app: "api" }          # ... without disturbing the wiring
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
+
+# ---- Manifest rendering --------------------------------------------
+
+` { target: :test-manifest }
+test-manifest: {
+  m: k8s.manifest([{ kind: "A", n: 1 }, { kind: "B", n: 2 }])
+  α: m str.starts-with?("---")                                 # multi-document YAML
+  β: m str.contains?("kind: A")
+  γ: m str.contains?("kind: B")
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
