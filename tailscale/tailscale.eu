@@ -1,0 +1,67 @@
+{ doc: "Tailscale ACL policy constructors for a tailnet policy file
+(HuJSON / JSON), written in eucalypt.
+
+A Tailscale policy is one document of cross-referencing sections: `groups`
+own `tagOwners`, which are referenced by `acls` and `ssh` rules, all by
+*stringly-typed* selectors like `group:eng` and `tag:server`.  That is the
+weak spot eucalypt fixes - a selector is a value here, so a group or tag is
+defined once and referenced by binding; a typo'd reference is an
+unresolved eucalypt variable caught at build time, not a policy that loads
+but quietly denies the wrong people.
+
+Render a policy block to the JSON tailscale expects:
+
+    eu -j examples/tailnet.eu > policy.hujson
+
+  - group / tag        : a `group:` / `tag:` selector string
+  - to                 : a `dst:ports` access destination
+  - allow              : an `accept` ACL rule
+  - ssh-accept / ssh-check : Tailscale SSH rules
+  - with-prefix        : prefix a block's keys (for `groups` / `tagOwners`)"
+
+  requires: ">=0.8" }
+
+# Selectors -----------------------------------------------------------
+
+` { doc: "`group(name)` - the `group:name` selector string used in `src`,
+`tagOwners`, etc.  Bind it once and reference the binding so a typo is an
+unresolved variable."
+    type: "string -> string" }
+group(name): "group:{name}"
+
+` { doc: "`tag(name)` - the `tag:name` selector string."
+    type: "string -> string" }
+tag(name): "tag:{name}"
+
+` { doc: "`to(dst, ports)` - an ACL destination `dst:ports`; `ports` may be
+a port list (e.g. `22,443`) or `*`."
+    type: "string -> string -> string" }
+to(dst, ports): "{dst}:{ports}"
+
+# Rules ---------------------------------------------------------------
+
+` { doc: "`allow(sources, dests)` - an `accept` ACL rule from `sources` (a
+list of selectors) to `dests` (a list of `to` destinations)."
+    type: "[string] -> [string] -> {{..}}" }
+allow(sources, dests): { action: "accept", src: sources, dst: dests }
+
+` { doc: "`ssh-accept(sources, dests, logins)` - a Tailscale SSH rule
+accepting connections from `sources` to `dests` as the given SSH `logins`."
+    type: "[string] -> [string] -> [string] -> {{..}}" }
+ssh-accept(sources, dests, logins): { action: "accept", src: sources, dst: dests, users: logins }
+
+` { doc: "`ssh-check(sources, dests, logins)` - like `ssh-accept` but
+requiring periodic check-mode re-authentication."
+    type: "[string] -> [string] -> [string] -> {{..}}" }
+ssh-check(sources, dests, logins): { action: "check", src: sources, dst: dests, users: logins }
+
+# Key prefixing -------------------------------------------------------
+
+` { doc: "`with-prefix(prefix, blk)` - prefix every key of `blk` with
+`prefix`.  Builds the `group:` / `tag:` keyed `groups` and `tagOwners`
+sections from a plain block of names, so each name is written once."
+    type: "string -> {{..}} -> {{..}}" }
+with-prefix(prefix, blk): blk map-keys(prefix-key(prefix))
+
+` :internal
+prefix-key(prefix, k): sym("{prefix}{k}")

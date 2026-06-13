@@ -1,0 +1,53 @@
+{ doc: "A Tailscale tailnet ACL policy, generated as the JSON / HuJSON
+policy file tailscale expects.
+
+The selectors that tie the policy together - `group:eng`, `tag:server`,
+the `prod-db` host - are *bound once* at the top and referenced below.  A
+typo in any reference (`enng` for `eng`) is an unresolved eucalypt
+variable, caught at build time; in a hand-edited policy file the same typo
+loads cleanly and silently grants or denies the wrong machines.
+
+Render (from this directory):
+
+    eu -j examples/tailnet.eu > policy.hujson"
+
+  import: ["ts=../tailscale.eu"] }
+
+# ---- People and machines -------------------------------------------
+
+# Group memberships, written once.
+members: {
+  eng: ["alice@example.com", "bob@example.com"]
+  ops: ["carol@example.com"]
+}
+
+# Selectors, bound once - reference these below.  A typo becomes an
+# unresolved variable, not a policy that loads but denies the wrong people.
+eng: ts.group("eng")
+ops: ts.group("ops")
+servers: ts.tag("server")
+ci: ts.tag("ci")
+db: "prod-db"
+
+# ---- Policy --------------------------------------------------------
+
+` :main
+main: {
+  # Groups, and the tags they own - keyed `group:` / `tag:` by with-prefix.
+  groups: ts.with-prefix("group:", members)
+  tagOwners: ts.with-prefix("tag:", { server: [ops], ci: [ops] })
+  hosts: { 'prod-db': "10.0.0.5" }
+
+  # Access. Engineers reach the servers on web + ssh; ops reach everything
+  # plus the database; CI reaches the servers on 443.
+  acls: [
+    ts.allow([eng], [ts.to(servers, "22,80,443")]),
+    ts.allow([ops], [ts.to(servers, "*"), ts.to(db, "5432")]),
+    ts.allow([ci], [ts.to(servers, "443")]),
+  ]
+
+  # Tailscale SSH: ops may SSH to the servers as root or ubuntu.
+  ssh: [
+    ts.ssh-accept([ops], [servers], ["root", "ubuntu"]),
+  ]
+}
