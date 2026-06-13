@@ -1,0 +1,83 @@
+{ doc: "A small directed-graph DSL that renders to **both** Graphviz DOT
+and Mermaid - one model, two outputs.
+
+A diagram is a graph: a block with `nodes` and `edges` lists (any other
+keys are graph-level attributes like `rankdir`).  A node carries an `id`
+plus attributes; an edge a `from` and a `to` plus attributes.  Because the
+node ids are ordinary strings - bound once and referenced from edges - a
+typo'd endpoint is an
+unresolved eucalypt variable, not an edge that silently points nowhere; and
+because the model is data, the same graph renders to DOT (for `dot`) and to
+Mermaid (for Markdown / docs) with no second source of truth.
+
+Render with `eu -x text`:
+
+    eu -x text examples/architecture.eu > arch.dot
+    eu -x text -t mermaid examples/architecture.eu > arch.mmd
+
+  - node / edge   : graph node and directed edge blocks
+  - to-dot        : render a graph to Graphviz DOT
+  - to-mermaid    : render a graph to a Mermaid flowchart"
+
+  requires: ">=0.8" }
+
+# Model ---------------------------------------------------------------
+
+` { doc: "`node(nid, opts)` - a graph node with id `nid`; `opts` carries
+DOT/Mermaid attributes such as `label` and `shape`."
+    type: "string -> {{..}} -> {{..}}" }
+node(nid, opts): { id: nid } << opts
+
+` { doc: "`edge(src, dst, opts)` - a directed edge from node id `src` to
+node id `dst`; `opts` carries attributes such as `label`."
+    type: "string -> string -> {{..}} -> {{..}}" }
+edge(src, dst, opts): { from: src, to: dst } << opts
+
+# DOT renderer --------------------------------------------------------
+
+` :internal
+dot-attr([k, v]): c"{k}=\"{v}\""
+` :internal
+dot-attrs(b): b elements map(dot-attr) str.join-on(", ")
+` :internal
+dot-node(n): { nid: n.id, a: dot-attrs(n dissoc([:id])), line: c"  \"{nid}\" [{a}];" }.line
+` :internal
+dot-edge(e): { f: e.from, t: e.to, a: dot-attrs(e dissoc([:from, :to])), line: c"  \"{f}\" -> \"{t}\" [{a}];" }.line
+` :internal
+dot-gattr([k, v]): c"  {k}=\"{v}\";"
+
+` { doc: "`to-dot(g)` - render graph `g` to Graphviz DOT.  `g` has `nodes`
+and `edges` lists; any other keys become graph-level attributes (e.g.
+`rankdir`)."
+    type: "{{nodes: [{{..}}], edges: [{{..}}], ..}} -> string" }
+to-dot(g): {
+  gattrs: g dissoc([:nodes, :edges]) elements map(dot-gattr)
+  ns: g.nodes map(dot-node)
+  es: g.edges map(dot-edge)
+  body: concat[gattrs, ns, es] str.join-on(c"\n")
+  out: c"digraph \{\n{body}\n\}\n"
+}.out
+
+# Mermaid renderer ----------------------------------------------------
+
+` :internal
+mermaid-node(n): { nid: n.id, lbl: n lookup-or(:label, n.id), line: c"  {nid}[\"{lbl}\"]" }.line
+` :internal
+mermaid-edge(e): {
+  f: e.from
+  t: e.to
+  lbl: e lookup-or(:label, null)
+  line: (lbl null?) then(c"  {f} --> {t}", c"  {f} -->|{lbl}| {t}")
+}.line
+
+` { doc: "`to-mermaid(g)` - render graph `g` to a Mermaid `flowchart`.
+`rankdir` (default `TB`) sets the direction; node and edge `label`s are
+honoured (other DOT attributes are DOT-only)."
+    type: "{{nodes: [{{..}}], edges: [{{..}}], ..}} -> string" }
+to-mermaid(g): {
+  dir: g lookup-or(:rankdir, "TB")
+  ns: g.nodes map(mermaid-node)
+  es: g.edges map(mermaid-edge)
+  body: concat[ns, es] str.join-on(c"\n")
+  out: c"flowchart {dir}\n{body}\n"
+}.out
