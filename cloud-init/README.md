@@ -67,6 +67,11 @@ libvirt / multipass cloud-init seed.
   list of hosts, each turned into its own `#cloud-config` by combining
   `roles` (with `nginx` templated for that host's domain), the whole fleet
   produced by an ordinary `map`. Add a row and a user-data document appears.
+- `examples/with-asset.eu` — embedding an external asset: a real
+  `service.sh` (lint-able, syntax-highlighted) is pulled in with a eucalypt
+  **text import** (`service-lines=text@service.sh`), rejoined, and dropped
+  into a `write_files` entry — the script is authored as a script, not
+  pasted into a YAML string and hand-escaped.
 
 ## Why no handles?
 

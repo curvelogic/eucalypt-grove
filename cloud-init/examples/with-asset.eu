@@ -1,0 +1,28 @@
+{ doc: "Embedding an external asset - a shell script - in a cloud-config
+via a eucalypt *text import*.
+
+`service.sh` lives next to this file as an ordinary, lint-able,
+syntax-highlighted shell script.  The `text@` import pulls it in as the
+list of its lines; rejoined, it becomes the `content` of a `write_files`
+entry - so the script is authored as a script, not pasted into a YAML
+string and hand-escaped.  Edit the `.sh`, re-render, and the user-data
+follows.
+
+Render (from this directory):
+
+    eu -x text examples/with-asset.eu > user-data.yaml"
+
+  import: ["ci=../cloud-init.eu", "service-lines=text@service.sh"] }
+
+# The imported asset arrives as a list of lines; rejoin it into one script.
+service-sh: service-lines str.join-on(c"\n")
+
+config: {
+  write_files: [
+    ci.write-file("/usr/local/bin/myapp-start", service-sh, { permissions: "0755", owner: "root:root" }),
+  ]
+  runcmd: [["/usr/local/bin/myapp-start"]]
+}
+
+` :main
+main: ci.cloud-config(config)
