@@ -2,7 +2,7 @@
 # Cloudflare DNS (cloudflare.eu) and WAF (cloudflare-waf.eu) modules.
 #
 # Run with: eu test tests.eu
-{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu", "gh=github.eu", "aws=aws.eu", "s3=aws-s3.eu", "ec2=aws-ec2.eu", "iam=aws-iam.eu", "eks=aws-eks.eu", "rds=aws-rds.eu", "cf=aws-cloudfront.eu", "gcp=gcp.eu", "gcs=gcp-storage.eu"] }
+{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu", "gh=github.eu", "aws=aws.eu", "s3=aws-s3.eu", "ec2=aws-ec2.eu", "iam=aws-iam.eu", "eks=aws-eks.eu", "rds=aws-rds.eu", "cf=aws-cloudfront.eu", "gcp=gcp.eu", "gcs=gcp-storage.eu", "gce=gcp-compute.eu", "gke=gcp-gke.eu"] }
 
 # ---- Core: references, handles, document assembly -------------------
 
@@ -514,4 +514,36 @@ test-gcp-storage: {
   δ: m.body.bucket = "${{google_storage_bucket.assets.name}}"   # IAM wired to the bucket by handle
   ε: m.body.role = "roles/storage.objectViewer"
   RESULT: (α ∧ β ∧ γ ∧ δ ∧ ε) then(:PASS, :FAIL)
+}
+
+# ---- GCP: compute (image, instance, template + MIG) ----------------
+
+` { target: :test-gcp-compute }
+test-gcp-compute: {
+  net: gcp.network("main"){}
+  sn: gcp.subnetwork("app", net){ ip_cidr_range: "10.0.0.0/20", region: "europe-west1" }
+  img: gce.image("debian", "debian-12", "debian-cloud")
+  vm: gce.instance("web", sn){ machine_type: "e2-medium", zone: "europe-west1-b", boot_disk: gce.boot-disk(img) }
+  tmpl: gce.instance-template("web", sn){ machine_type: "e2-medium", disk: [gce.template-disk(img)] }
+  mig: gce.instance-group-manager("web", tmpl){ zone: "europe-west1-b", target_size: 3 }
+  α: img.type = "google_compute_image"
+  β: (vm.body.network_interface head).subnetwork = "${{google_compute_subnetwork.app.id}}"     # NIC on the subnet
+  γ: vm.body.boot_disk.initialize_params.image = "${{data.google_compute_image.debian.id}}"     # boots the image
+  δ: (mig.body.version head).instance_template = "${{google_compute_instance_template.web.id}}"  # MIG runs the template
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+# ---- GCP: GKE (cluster + node pool, no hand-wired IAM) -------------
+
+` { target: :test-gcp-gke }
+test-gcp-gke: {
+  net: gcp.network("main"){}
+  sn: gcp.subnetwork("gke", net){ ip_cidr_range: "10.0.0.0/20", region: "europe-west1" }
+  k8s: gke.cluster("main", net, sn){ location: "europe-west1" }
+  pool: gke.node-pool("default", k8s){ location: "europe-west1", node_count: 1, node_config: { machine_type: "e2-medium" } }
+  α: k8s.body.network = "${{google_compute_network.main.id}}"
+  β: k8s.body.remove_default_node_pool = true               # node pools are explicit
+  γ: pool.body.cluster = "${{google_container_cluster.main.name}}"   # pool wired to the cluster by handle
+  δ: pool.body.node_config.machine_type = "e2-medium"
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
 }

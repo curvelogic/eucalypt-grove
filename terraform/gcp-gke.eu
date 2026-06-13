@@ -1,0 +1,47 @@
+{ doc: "GCP GKE (Kubernetes) constructors for the Terraform-JSON core
+(`tf.eu`), targeting the Google provider v6 (`hashicorp/google`).
+
+The GKE counterpart of `aws-eks.eu`, and a telling contrast: GKE manages
+the cluster's control-plane IAM itself, so where EKS needs three IAM
+service roles wired in by hand, a GKE cluster needs only its **network**
+and **subnetwork** (from `gcp.eu`).  The cluster is created with its
+default node pool removed, and compute is added as separate `node-pool`
+resources wired to the cluster by handle.
+
+  - cluster    : a google_container_cluster (default node pool removed)
+  - node-pool  : a google_container_node_pool
+
+Credentials come from Application Default Credentials, so no secrets
+appear in the generated JSON."
+
+  requires: ">=0.8"
+  import: "tf=tf.eu" }
+
+# Cluster -------------------------------------------------------------
+
+` { doc: "`cluster(local, net, subnet, opts)` - a `google_container_cluster`
+on `net` / `subnet` (network and subnet handles).  Created with its
+default node pool removed, so node pools are explicit `node-pool`
+resources.  `opts` carries `location` (a region or zone, required),
+`deletion_protection`, `release_channel`, ...  The handle's `.attr(:name)`
+wires node pools."
+    type: "string -> Node -> Node -> {{location: string, ..}} -> Node" }
+cluster(local, net, subnet, opts): tf.resource("google_container_cluster", local) @ {
+  name: local
+  network: net.id
+  subnetwork: subnet.id
+  remove_default_node_pool: true
+  initial_node_count: 1
+} << opts
+
+# Node pools ----------------------------------------------------------
+
+` { doc: "`node-pool(local, gke, opts)` - a `google_container_node_pool`
+for `gke` (a cluster handle).  `opts` carries `location`, `node_count` (or
+an `autoscaling` block) and `node_config` (machine type, disk, OAuth
+scopes, service account, ...)."
+    type: "string -> Node -> {{..}} -> Node" }
+node-pool(local, gke, opts): tf.resource("google_container_node_pool", local) @ {
+  name: local
+  cluster: gke.attr(:name)
+} << opts

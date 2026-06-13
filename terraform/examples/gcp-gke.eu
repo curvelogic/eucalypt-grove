@@ -1,0 +1,63 @@
+{ doc: "A GCP GKE (Kubernetes) cluster generated as Terraform JSON (Google
+provider v6, `hashicorp/google`), composed onto a network from `gcp.eu`.
+
+The GKE counterpart of the AWS-EKS example - and notably simpler.  EKS
+needs three IAM service roles wired in by hand; GKE manages that itself, so
+a VPC-native cluster needs only its network and a subnet whose **secondary
+ranges** carry the pods and services, referenced by name.  Compute is one
+explicit node pool, wired to the cluster by handle.
+
+Render (from the `terraform/` directory):
+
+    eu -j examples/gcp-gke.eu > gcp-gke.tf.json
+    terraform init && terraform validate
+
+Credentials come from Application Default Credentials; nothing sensitive
+appears in the JSON."
+
+  import: ["tf=../tf.eu", "gcp=../gcp.eu", "gke=../gcp-gke.eu"] }
+
+project: "acme-prod"
+gcp-region: "europe-west1"
+
+# ---- Network (from gcp.eu), with GKE secondary ranges --------------
+
+net: gcp.network("main"){}
+
+# A VPC-native cluster puts pods and services in secondary ranges on the
+# subnet, referenced by name from the cluster below.
+gke-subnet: gcp.subnetwork("gke", net){
+  ip_cidr_range: "10.0.0.0/20"
+  region: gcp-region
+  secondary_ip_range: [
+    { range_name: "pods", ip_cidr_range: "10.1.0.0/16" },
+    { range_name: "services", ip_cidr_range: "10.2.0.0/20" },
+  ]
+}
+
+# ---- Cluster + node pool (from gcp-gke.eu) -------------------------
+
+k8s: gke.cluster("main", net, gke-subnet){
+  location: gcp-region
+  deletion_protection: false
+  ip_allocation_policy: {
+    cluster_secondary_range_name: "pods"
+    services_secondary_range_name: "services"
+  }
+}
+
+default-pool: gke.node-pool("default", k8s){
+  location: gcp-region
+  node_count: 1
+  node_config: {
+    machine_type: "e2-medium"
+    oauth_scopes: ["https://www.googleapis.com/auth/cloud-platform"]
+  }
+}
+
+# ---- Document ------------------------------------------------------
+
+all-nodes: [net, gke-subnet, k8s, default-pool]
+
+` :main
+main: tf.document(gcp.provider-config(project, gcp-region, "~> 6") ‖ all-nodes)

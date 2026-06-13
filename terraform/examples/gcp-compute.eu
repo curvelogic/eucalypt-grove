@@ -1,0 +1,71 @@
+{ doc: "A GCP Compute Engine tier generated as Terraform JSON (Google
+provider v6, `hashicorp/google`), composed onto a network from `gcp.eu`.
+
+The GCE counterpart of the AWS-EC2 example: a Debian image looked up by
+data source, a bastion instance, and a web fleet (an instance template
+plus a managed instance group) - every reference threaded by handle.  The
+fleet's startup script is plain text (GCE doesn't base64-encode metadata
+the way EC2 does its user-data), computed at generation time.
+
+Render (from the `terraform/` directory):
+
+    eu -j examples/gcp-compute.eu > gcp-compute.tf.json
+    terraform init && terraform validate
+
+Credentials come from Application Default Credentials; nothing sensitive
+appears in the JSON."
+
+  import: ["tf=../tf.eu", "gcp=../gcp.eu", "gce=../gcp-compute.eu"] }
+
+project: "acme-prod"
+gcp-region: "europe-west1"
+gcp-zone: "europe-west1-b"
+
+# ---- Network (from gcp.eu) -----------------------------------------
+
+net: gcp.network("main"){}
+app-subnet: gcp.subnetwork("app", net){
+  ip_cidr_range: "10.0.0.0/20"
+  region: gcp-region
+  private_ip_google_access: true
+}
+allow-ssh: gcp.firewall("allow-ssh", net){
+  direction: "INGRESS"
+  allow: [{ protocol: "tcp", ports: ["22"] }]
+  source_ranges: ["0.0.0.0/0"]
+  target_tags: ["ssh"]
+}
+
+# ---- Image ---------------------------------------------------------
+
+debian: gce.image("debian", "debian-12", "debian-cloud")
+
+# ---- A bastion instance --------------------------------------------
+
+bastion: gce.instance("bastion", app-subnet){
+  machine_type: "e2-small"
+  zone: gcp-zone
+  boot_disk: gce.boot-disk(debian)
+  tags: ["ssh"]
+}
+
+# ---- A web fleet: template + managed instance group ----------------
+
+web-template: gce.instance-template("web", app-subnet){
+  machine_type: "e2-medium"
+  disk: [gce.template-disk(debian)]
+  tags: ["web"]
+  metadata: { 'startup-script': c"#!/bin/bash\napt-get update\napt-get install -y nginx\n" }
+}
+
+web-mig: gce.instance-group-manager("web", web-template){
+  zone: gcp-zone
+  target_size: 3
+}
+
+# ---- Document ------------------------------------------------------
+
+all-nodes: [net, app-subnet, allow-ssh, debian, bastion, web-template, web-mig]
+
+` :main
+main: tf.document(gcp.provider-config(project, gcp-region, "~> 6") ‖ all-nodes)

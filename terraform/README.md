@@ -62,6 +62,8 @@ waf.all-of[
 | `aws-cloudfront.eu` | AWS CloudFront (provider **v6**) — a CDN distribution in front of a private S3 bucket via an Origin Access Control. Origin domain, OAC id and distribution ARN are threaded by handle; `s3-origin` / `cache-behavior` helpers tame the deeply nested distribution, and the S3 bucket policy admits exactly this distribution by ARN. |
 | `gcp.eu` | GCP networking (Google provider **v6**, `hashicorp/google`) — a global network, regional subnetworks, tag-targeted firewall rules, and Cloud NAT (router + NAT) for private egress. A second cloud, with a structurally different model (global net, regional subnets, network firewall by tag), on the same unchanged `tf.eu` core. |
 | `gcp-storage.eu` | GCP Cloud Storage (Google provider **v6**) — a `google_storage_bucket` and an IAM member. A deliberate contrast with `aws-s3.eu`: GCS folds versioning, lifecycle and access controls *into* the bucket, so one constructor replaces S3's family of six. |
+| `gcp-compute.eu` | GCP Compute Engine (Google provider **v6**) — a `google_compute_image` data source, instances, and a fleet (instance template + managed instance group), with `boot-disk` / `template-disk` helpers for the nested disk blocks. The GCE counterpart of `aws-ec2.eu`, composed onto `gcp.eu`. |
+| `gcp-gke.eu` | GCP GKE (Google provider **v6**) — a `google_container_cluster` (default node pool removed) and `google_container_node_pool`. Notably simpler than EKS: GKE manages control-plane IAM itself, so a cluster needs only its network and subnet — no hand-wired service roles. |
 
 ## Running
 
@@ -82,6 +84,8 @@ eu -j examples/aws-rds.eu > rds.tf.json
 eu -j examples/aws-cloudfront.eu > cloudfront.tf.json
 eu -j examples/gcp-network.eu > gcp-network.tf.json
 eu -j examples/gcp-storage.eu > gcp-storage.tf.json
+eu -j examples/gcp-compute.eu > gcp-compute.tf.json
+eu -j examples/gcp-gke.eu > gcp-gke.tf.json
 terraform init && terraform validate           # offline; no credentials needed
 ```
 
@@ -142,6 +146,13 @@ the generated JSON.
 - `examples/gcp-storage.eu` — a versioned, lifecycle-managed data-lake
   bucket as a single `google_storage_bucket` (config inline, unlike S3),
   with a service account granted access by handle. 2 resources.
+- `examples/gcp-compute.eu` — the AWS-EC2 example's GCP counterpart: a
+  Debian image by data source, a bastion instance, and a web fleet
+  (instance template + managed instance group) with a plain-text startup
+  script computed at generation time. 6 resources + 1 data source.
+- `examples/gcp-gke.eu` — a VPC-native GKE cluster and node pool, with pods
+  and services in named secondary ranges on the subnet and — unlike the EKS
+  example — no hand-wired IAM roles. 4 resources.
 
 ## Types
 
@@ -178,9 +189,8 @@ blob.
 
 **Next:**
 
-- More GCP — Compute Engine (instances + managed instance groups) and GKE,
-  to match the AWS breadth. (`gcp.eu` networking and `gcp-storage.eu`
-  landed first.)
+- More GCP — Cloud SQL, load balancing, and IAM service accounts.
+  (Networking, storage, Compute Engine and GKE now mirror the AWS estate.)
 - More AWS — ECS / Fargate services, ElastiCache, Route 53, and deeper IAM
   (inline policies, OIDC).
 - More Cloudflare — Zero Trust / Access, load balancing, account / ops.
@@ -195,7 +205,10 @@ in resource names. Adding a provider is still mostly constructor data
 entry. The compute modules push further on *composition*: `aws-eks.eu`
 pulls a VPC (`aws.eu`), IAM roles (`aws-iam.eu`) and the cluster's own
 node-group and Fargate compute into one model, every cross-reference
-threaded by handle rather than written out as a matching ARN string.
+threaded by handle rather than written out as a matching ARN string. GCP
+now spans the same breadth — networking, storage, Compute Engine and GKE —
+and `gcp-gke.eu` makes the simpler case: GKE manages its own IAM, so its
+cluster composes just a network and a subnet.
 
 **Possible improvements** (raised, not scheduled):
 
