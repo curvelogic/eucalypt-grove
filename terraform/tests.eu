@@ -2,7 +2,7 @@
 # Cloudflare DNS (cloudflare.eu) and WAF (cloudflare-waf.eu) modules.
 #
 # Run with: eu test tests.eu
-{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu", "gh=github.eu", "aws=aws.eu"] }
+{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu", "gh=github.eu", "aws=aws.eu", "s3=aws-s3.eu"] }
 
 # ---- Core: references, handles, document assembly -------------------
 
@@ -297,4 +297,45 @@ test-aws-sg-ref: {
   # a security group wired to another by handle, not a literal id
   α: (app.body.ingress head).security_groups = ["${{aws_security_group.web.id}}"]
   RESULT: α then(:PASS, :FAIL)
+}
+
+# ---- S3: split-resource wiring, policy JSON, hardened bucket --------
+
+` { target: :test-s3-config }
+test-s3-config: {
+  b: s3.bucket("logs"){ bucket: "acme-logs" }
+  v: s3.versioning(b, :Enabled)
+  e: s3.encryption(b, "AES256")
+  pab: s3.public-access-block(b, {})
+  α: v.address = "aws_s3_bucket_versioning.logs"        # config reuses the bucket's name
+  β: v.body.bucket = "${{aws_s3_bucket.logs.id}}"        # wired by handle, not a literal
+  γ: v.body.versioning_configuration.status = :Enabled
+  δ: e.body.rule.apply_server_side_encryption_by_default.sse_algorithm = "AES256"
+  ε: pab.body.block_public_policy = true                 # locked down by default
+  RESULT: (α ∧ β ∧ γ ∧ δ ∧ ε) then(:PASS, :FAIL)
+}
+
+` { target: :test-s3-policy }
+test-s3-policy: {
+  b: s3.bucket("data"){ bucket: "acme-data" }
+  pol: s3.bucket-policy(b, {
+    Version: "2012-10-17"
+    Statement: [{ Effect: "Allow", Principal: "*", Action: "s3:GetObject", Resource: "*" }]
+  })
+  α: pol.address = "aws_s3_bucket_policy.data"
+  β: pol.body.bucket = "${{aws_s3_bucket.data.id}}"
+  # the document is JSON-encoded to a string, not emitted as a nested object
+  γ: pol.body.policy str.contains?("2012-10-17")
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
+
+` { target: :test-s3-private }
+test-s3-private: {
+  pb: s3.private-bucket("assets", { bucket: "acme-assets" })
+  doc: document(pb.nodes)
+  α: (pb.nodes count) = 4                                # bucket + 3 config resources
+  β: pb.handle.address = "aws_s3_bucket.assets"
+  γ: doc.resource.aws_s3_bucket_versioning.assets.versioning_configuration.status = :Enabled
+  δ: doc.resource.aws_s3_bucket_server_side_encryption_configuration.assets.rule.apply_server_side_encryption_by_default.sse_algorithm = "AES256"
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
 }

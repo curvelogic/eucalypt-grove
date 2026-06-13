@@ -1,0 +1,79 @@
+{ doc: "AWS S3 buckets generated as Terraform JSON (provider v6,
+`hashicorp/aws`).
+
+The modern S3 provider models one logical bucket as many resources - the
+bucket plus separate versioning, encryption, public-access-block,
+lifecycle and policy resources.  In HCL every one repeats
+`bucket = aws_s3_bucket.x.id`; here the bucket *handle* is passed once and
+each config resource wires that id and reuses the bucket's name.
+
+Two buckets:
+
+  - `logs`   - versioned, encrypted and locked down, with lifecycle rules
+               that expire objects after 90 days and abort stale multipart
+               uploads; the settings spelt out as individual resources.
+  - `assets` - the same hardening in one `private-bucket` call, plus a
+               TLS-only bucket policy authored as eucalypt data and
+               JSON-encoded at the boundary.
+
+Render (from the `terraform/` directory):
+
+    eu -j examples/aws-s3.eu > s3.tf.json
+    terraform init && terraform validate
+
+Credentials come from the standard AWS environment; nothing sensitive
+appears in the JSON."
+
+  import: ["tf=../tf.eu", "aws=../aws.eu", "s3=../aws-s3.eu"] }
+
+region: "eu-west-1"
+
+# ---- logs: settings as individual resources ------------------------
+
+logs: s3.bucket("logs"){ bucket: "acme-logs", force_destroy: false, tags: { Name: "logs" } }
+
+logs-nodes: [
+  logs,
+  s3.versioning(logs, :Enabled),
+  s3.encryption(logs, "AES256"),
+  s3.public-access-block(logs, {}),
+  s3.lifecycle(logs, [
+    { id: "expire-old", status: "Enabled", filter: {}, expiration: { days: 90 } },
+    { id: "abort-mpu", status: "Enabled", filter: {}
+      abort_incomplete_multipart_upload: { days_after_initiation: 7 } },
+  ]),
+]
+
+# ---- assets: hardened in one call, plus a TLS-only policy -----------
+
+assets: s3.private-bucket("assets", { bucket: "acme-assets", tags: { Name: "assets" } })
+
+# The bucket's own arn, and arn/* for its objects - computed once, reused.
+assets-arn: assets.handle.attr(:arn)
+
+# Deny every non-TLS request.  `aws:SecureTransport` has a colon, so the
+# condition key is written as a single-quoted identifier.
+assets-policy: s3.bucket-policy(assets.handle, {
+  Version: "2012-10-17"
+  Statement: [
+    {
+      Sid: "DenyInsecureTransport"
+      Effect: "Deny"
+      Principal: "*"
+      Action: "s3:*"
+      Resource: [assets-arn, "{assets-arn}/*"]
+      Condition: { Bool: { 'aws:SecureTransport': "false" } }
+    },
+  ]
+})
+
+# ---- Document ------------------------------------------------------
+
+all-nodes: concat[
+  logs-nodes,
+  assets.nodes,
+  [assets-policy],
+]
+
+` :main
+main: tf.document(aws.provider-config(region, "~> 6") ‖ all-nodes)
