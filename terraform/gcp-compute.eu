@@ -1,0 +1,81 @@
+{ doc: "GCP Compute Engine constructors for the Terraform-JSON core
+(`tf.eu`), targeting the Google provider v6 (`hashicorp/google`).
+
+The GCE counterpart of `aws-ec2.eu`, composed onto `gcp.eu`: an image data
+source threads its id into instances and templates; a subnet handle wires
+the network interface; an instance-template handle drives a managed
+instance group (the fleet).  `boot-disk` and `template-disk` build the
+nested disk blocks so call sites stay readable.
+
+  - image                   : the google_compute_image data source
+  - boot-disk / template-disk: nested disk blocks for instance / template
+  - instance                : a google_compute_instance in a subnet
+  - instance-template       : a google_compute_instance_template
+  - instance-group-manager  : a google_compute_instance_group_manager (MIG)
+
+Credentials come from Application Default Credentials, so no secrets
+appear in the generated JSON."
+
+  requires: ">=0.8"
+  import: "tf=tf.eu" }
+
+# Image ---------------------------------------------------------------
+
+` { doc: "`image(local, fam, img-project)` - the `google_compute_image`
+data source for the latest image in family `fam` from `img-project` (e.g.
+`debian-12` / `debian-cloud`).  The handle's `.id` wires `boot-disk` and
+`template-disk`."
+    type: "string -> string -> string -> Node" }
+image(local, fam, img-project): tf.data("google_compute_image", local) @ {
+  family: fam
+  project: img-project
+}
+
+# Disk blocks ---------------------------------------------------------
+
+` { doc: "`boot-disk(img)` - a `boot_disk` block for an instance, booting
+`img` (an image handle)."
+    type: "Node -> {{..}}" }
+boot-disk(img): { initialize_params: { image: img.id } }
+
+` { doc: "`template-disk(img)` - a `disk` block for an instance template,
+booting `img` (an image handle)."
+    type: "Node -> {{..}}" }
+template-disk(img): { source_image: img.id, auto_delete: true, boot: true }
+
+# Instances -----------------------------------------------------------
+
+` { doc: "`instance(local, subnet, opts)` - a `google_compute_instance` in
+`subnet` (a subnet handle); the network interface is internal-only by
+default.  `opts` carries `machine_type` (required), `zone` (required),
+`boot_disk` (see `boot-disk`), `tags` (which firewall rules target),
+`metadata`, ..."
+    type: "string -> Node -> {{machine_type: string, zone: string, ..}} -> Node" }
+instance(local, subnet, opts): tf.resource("google_compute_instance", local) @ {
+  name: local
+  network_interface: [{ subnetwork: subnet.id }]
+} << opts
+
+# Templates and managed instance groups -------------------------------
+
+` { doc: "`instance-template(local, subnet, opts)` - a
+`google_compute_instance_template` with an internal network interface in
+`subnet`.  `opts` carries `machine_type`, `disk` (see `template-disk`),
+`tags`, `metadata`, ...  The handle's `.id` drives a managed instance
+group."
+    type: "string -> Node -> {{..}} -> Node" }
+instance-template(local, subnet, opts): tf.resource("google_compute_instance_template", local) @ {
+  name_prefix: "{local}-"
+  network_interface: [{ subnetwork: subnet.id }]
+} << opts
+
+` { doc: "`instance-group-manager(local, template, opts)` - a
+`google_compute_instance_group_manager` running `template` (a template
+handle, latest version).  `opts` carries `zone`, `base_instance_name`
+(defaults to `local`) and `target_size`."
+    type: "string -> Node -> {{..}} -> Node" }
+instance-group-manager(local, template, opts): tf.resource("google_compute_instance_group_manager", local) @ {
+  name: local
+  base_instance_name: local
+  version: [{ instance_template: template.id }]
+} << opts

@@ -1,0 +1,42 @@
+{ doc: "GCP Cloud Storage buckets generated as Terraform JSON (Google
+provider v6, `hashicorp/google`).
+
+Where the S3 example needs five extra resources to version, encrypt, lock
+down and age out a bucket, GCS carries all of that *inside* the
+`google_storage_bucket` - so a fully-configured data-lake bucket is one
+constructor call, and a service account is granted access through the
+bucket handle.
+
+Render (from the `terraform/` directory):
+
+    eu -j examples/gcp-storage.eu > gcp-storage.tf.json
+    terraform init && terraform validate
+
+Credentials come from Application Default Credentials; nothing sensitive
+appears in the JSON."
+
+  import: ["tf=../tf.eu", "gcp=../gcp.eu", "gcs=../gcp-storage.eu"] }
+
+project: "acme-prod"
+gcp-region: "europe-west1"
+
+# A data-lake bucket: regional, versioned, hardened (uniform access +
+# public access prevention come as defaults), with a lifecycle that cools
+# objects to NEARLINE at 30 days and deletes them at a year.
+data-lake: gcs.bucket("acme-data-lake"){
+  location: "EU"
+  storage_class: "STANDARD"
+  versioning: { enabled: true }
+  lifecycle_rule: [
+    { condition: { age: 30 }, action: { type: "SetStorageClass", storage_class: "NEARLINE" } },
+    { condition: { age: 365 }, action: { type: "Delete" } },
+  ]
+}
+
+# Read access for an analytics service account, wired by handle.
+reader: gcs.iam-member("data-lake-reader", data-lake,
+                       "roles/storage.objectViewer",
+                       "serviceAccount:analytics@acme-prod.iam.gserviceaccount.com")
+
+` :main
+main: tf.document(gcp.provider-config(project, gcp-region, "~> 6") ‖ [data-lake, reader])

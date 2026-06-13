@@ -1,0 +1,46 @@
+{ doc: "GCP Cloud Storage constructors for the Terraform-JSON core
+(`tf.eu`), targeting the Google provider v6 (`hashicorp/google`).
+
+A pointed contrast with `aws-s3.eu`: where S3 splits one bucket across six
+resources (versioning, encryption, lifecycle, public-access-block,
+policy), GCS folds all of that *into* the `google_storage_bucket`.  So
+this module is a single rich constructor rather than a family of them -
+versioning, lifecycle and access controls ride in `opts` - plus an IAM
+binding constructor that wires a principal to the bucket by handle.
+
+  - bucket      : a google_storage_bucket (config inline)
+  - iam-member  : a google_storage_bucket_iam_member
+
+Credentials come from Application Default Credentials, so no secrets
+appear in the generated JSON."
+
+  requires: ">=0.8"
+  import: "tf=tf.eu" }
+
+# Bucket --------------------------------------------------------------
+
+` { doc: "`bucket(local, opts)` - a `google_storage_bucket`.  Defaults
+harden it - uniform bucket-level access on, public access prevention
+enforced.  `opts` carries `location` (required), `storage_class`,
+`versioning`, `lifecycle_rule`, `encryption`, ...  The handle's
+`.attr(:name)` wires IAM members."
+    type: "string -> {{location: string, ..}} -> Node" }
+bucket(local, opts): tf.resource("google_storage_bucket", local) @ {
+  name: local
+  uniform_bucket_level_access: true
+  public_access_prevention: "enforced"
+} << opts
+
+# IAM -----------------------------------------------------------------
+
+` { doc: "`iam-member(local, bkt, role-id, principal)` - a
+`google_storage_bucket_iam_member` granting `role-id` (e.g.
+`roles/storage.objectViewer`) to `principal` (e.g.
+`serviceAccount:app@proj.iam.gserviceaccount.com`) on `bkt` (a bucket
+handle)."
+    type: "string -> Node -> string -> string -> Node" }
+iam-member(local, bkt, role-id, principal): tf.resource("google_storage_bucket_iam_member", local) @ {
+  bucket: bkt.attr(:name)
+  role: role-id
+  member: principal
+}
