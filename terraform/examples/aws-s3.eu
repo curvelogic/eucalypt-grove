@@ -51,8 +51,8 @@ assets: s3.private-bucket("assets", { bucket: "acme-assets", tags: { Name: "asse
 # The bucket's own arn, and arn/* for its objects - computed once, reused.
 assets-arn: assets.handle.attr(:arn)
 
-# Deny every non-TLS request.  `aws:SecureTransport` is not a valid
-# eucalypt identifier, so the condition key is built with `block` + `sym`.
+# Deny every non-TLS request.  `aws:SecureTransport` has a colon, so the
+# condition key is written as a single-quoted identifier.
 assets-policy: s3.bucket-policy(assets.handle, {
   Version: "2012-10-17"
   Statement: [
@@ -62,7 +62,7 @@ assets-policy: s3.bucket-policy(assets.handle, {
       Principal: "*"
       Action: "s3:*"
       Resource: [assets-arn, "{assets-arn}/*"]
-      Condition: { Bool: block([[sym("aws:SecureTransport"), "false"]]) }
+      Condition: { Bool: { 'aws:SecureTransport': "false" } }
     },
   ]
 })

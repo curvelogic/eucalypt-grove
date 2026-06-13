@@ -86,8 +86,8 @@ lifecycle(bkt, rules): tf.resource("aws_s3_bucket_lifecycle_configuration", bkt.
 ` { doc: "`bucket-policy(bkt, doc)` - an `aws_s3_bucket_policy` attaching
 `doc` (a policy-document block) to `bkt`.  The document is JSON-encoded to
 the string the provider expects, so policies are authored as ordinary
-eucalypt data.  Exotic condition keys (e.g. `aws:SecureTransport`) go
-through a `block` of `sym`-keyed pairs."
+eucalypt data.  A condition key that is not a bare identifier (e.g.
+`aws:SecureTransport`) is written as a single-quoted identifier."
     type: "Node -> {{..}} -> Node" }
 bucket-policy(bkt, doc): tf.resource("aws_s3_bucket_policy", bkt.name) @ {
   bucket: bkt.id
