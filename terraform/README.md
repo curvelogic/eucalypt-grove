@@ -60,6 +60,8 @@ waf.all-of[
 | `aws-eks.eu` | AWS EKS (provider **v6**) — a Kubernetes cluster with two kinds of compute: a managed `node-group` on EC2 and a `fargate-profile` for serverless pods. Pulls VPC subnets (`aws.eu`) and IAM roles (`aws-iam.eu`) together by handle — the cross-module story end to end. |
 | `aws-rds.eu` | AWS RDS (provider **v6**) — a database instance in a VPC: a DB subnet group across private subnets, a parameter group, and an `aws_db_instance` wired to them by handle. The master password is left to RDS (`manage_master_user_password`), so no secret appears in the JSON. |
 | `aws-cloudfront.eu` | AWS CloudFront (provider **v6**) — a CDN distribution in front of a private S3 bucket via an Origin Access Control. Origin domain, OAC id and distribution ARN are threaded by handle; `s3-origin` / `cache-behavior` helpers tame the deeply nested distribution, and the S3 bucket policy admits exactly this distribution by ARN. |
+| `gcp.eu` | GCP networking (Google provider **v6**, `hashicorp/google`) — a global network, regional subnetworks, tag-targeted firewall rules, and Cloud NAT (router + NAT) for private egress. A second cloud, with a structurally different model (global net, regional subnets, network firewall by tag), on the same unchanged `tf.eu` core. |
+| `gcp-storage.eu` | GCP Cloud Storage (Google provider **v6**) — a `google_storage_bucket` and an IAM member. A deliberate contrast with `aws-s3.eu`: GCS folds versioning, lifecycle and access controls *into* the bucket, so one constructor replaces S3's family of six. |
 
 ## Running
 
@@ -78,12 +80,15 @@ eu -j examples/aws-ec2.eu > ec2.tf.json
 eu -j examples/aws-eks.eu > eks.tf.json
 eu -j examples/aws-rds.eu > rds.tf.json
 eu -j examples/aws-cloudfront.eu > cloudfront.tf.json
+eu -j examples/gcp-network.eu > gcp-network.tf.json
+eu -j examples/gcp-storage.eu > gcp-storage.tf.json
 terraform init && terraform validate           # offline; no credentials needed
 ```
 
 Credentials are read from the provider's standard environment
-(`CLOUDFLARE_API_TOKEN`, `GITHUB_TOKEN`, `AWS_PROFILE` / `AWS_ACCESS_KEY_ID`)
-at apply time; no secrets appear in the generated JSON.
+(`CLOUDFLARE_API_TOKEN`, `GITHUB_TOKEN`, `AWS_PROFILE` / `AWS_ACCESS_KEY_ID`,
+GCP Application Default Credentials) at apply time; no secrets appear in
+the generated JSON.
 
 ## Examples
 
@@ -130,6 +135,13 @@ at apply time; no secrets appear in the generated JSON.
   through an Origin Access Control, with a bucket policy admitting exactly
   that distribution by ARN — the bucket / OAC / distribution triangle wired
   entirely by handle. 7 resources.
+- `examples/gcp-network.eu` — the AWS-VPC example's GCP counterpart: a
+  global network, one regional subnet (no per-AZ fan-out), tag-targeted
+  firewall rules, and Cloud NAT — the same handle wiring against a
+  different network model. 6 resources.
+- `examples/gcp-storage.eu` — a versioned, lifecycle-managed data-lake
+  bucket as a single `google_storage_bucket` (config inline, unlike S3),
+  with a service account granted access by handle. 2 resources.
 
 ## Types
 
@@ -166,20 +178,24 @@ blob.
 
 **Next:**
 
+- More GCP — Compute Engine (instances + managed instance groups) and GKE,
+  to match the AWS breadth. (`gcp.eu` networking and `gcp-storage.eu`
+  landed first.)
 - More AWS — ECS / Fargate services, ElastiCache, Route 53, and deeper IAM
-  (inline policies, OIDC). (`aws-rds.eu` and `aws-cloudfront.eu` join VPC /
-  S3 / EC2 / IAM / EKS.)
-- More providers — GCP (GCE / GCS / GKE) to mirror AWS on a third major
-  cloud; or non-Terraform targets such as cloud-init and Tailscale ACLs.
+  (inline policies, OIDC).
 - More Cloudflare — Zero Trust / Access, load balancing, account / ops.
+- Beyond Terraform — non-Terraform targets such as cloud-init and Tailscale
+  ACLs: a different kind of output for the same compact models.
 
-With Cloudflare, GitHub and AWS all sharing one unchanged `tf.eu` core,
-the provider-agnostic claim holds in practice — adding a provider is
-mostly constructor data entry. The AWS compute modules push further on
-*composition*: `aws-eks.eu` pulls a VPC (`aws.eu`), IAM roles
-(`aws-iam.eu`) and the cluster's own node-group and Fargate compute into
-one model, every cross-reference threaded by handle rather than written
-out as a matching ARN string.
+With Cloudflare, GitHub, AWS and now GCP all sharing one unchanged `tf.eu`
+core, the provider-agnostic claim holds in practice — and GCP is the
+sharpest test yet, since its model differs from AWS in *shape* (global
+networks, regional subnets, tag-targeted firewalls, Cloud NAT), not just
+in resource names. Adding a provider is still mostly constructor data
+entry. The compute modules push further on *composition*: `aws-eks.eu`
+pulls a VPC (`aws.eu`), IAM roles (`aws-iam.eu`) and the cluster's own
+node-group and Fargate compute into one model, every cross-reference
+threaded by handle rather than written out as a matching ARN string.
 
 **Possible improvements** (raised, not scheduled):
 

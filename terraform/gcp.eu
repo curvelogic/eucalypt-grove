@@ -1,0 +1,102 @@
+{ doc: "GCP networking constructors for the Terraform-JSON core (`tf.eu`),
+targeting the Google provider v6 (`hashicorp/google`).
+
+This is the foundation module for GCP - the equivalent of `aws.eu`, and a
+good test that the `tf.eu` core copes with a provider whose model differs
+from AWS in shape, not just in names:
+
+  - a network is **global**; subnetworks are **regional** (no per-AZ
+    fan-out - a subnet already spans the zones of its region);
+  - access control is the **network firewall** with source ranges and
+    target *tags*, not per-instance security groups;
+  - egress for private instances is **Cloud NAT**, a config on a Cloud
+    Router rather than a gateway resource.
+
+The handle pattern is unchanged: a network handle threads its id into
+subnetworks, firewalls and routers; a router handle threads its name and
+region into its NAT.
+
+  - provider-config  : provider + required_providers (by project + region)
+  - network          : a google_compute_network (custom subnets)
+  - subnetwork       : a google_compute_subnetwork (regional)
+  - firewall         : a google_compute_firewall
+  - router           : a google_compute_router
+  - router-nat       : a google_compute_router_nat (Cloud NAT egress)
+
+Credentials come from Application Default Credentials
+(`GOOGLE_APPLICATION_CREDENTIALS` or `gcloud auth`), so no secrets appear
+in the generated JSON."
+
+  requires: ">=0.8"
+  import: "tf=tf.eu" }
+
+# Provider ------------------------------------------------------------
+
+` { doc: "`provider-config(proj, reg, ver)` - `required_providers` plus a
+`google` provider pinned to project `proj` and default region `reg`.
+Credentials come from Application Default Credentials."
+    type: "string -> string -> string -> Document" }
+provider-config(proj, reg, ver): tf.document[
+  tf.required-providers{
+    google: { source: "hashicorp/google", version: ver }
+  },
+  tf.provider("google", { project: proj, region: reg }),
+]
+
+# Network -------------------------------------------------------------
+
+` { doc: "`network(local, opts)` - a `google_compute_network` in custom
+subnet mode (`auto_create_subnetworks` off, so subnetworks are explicit).
+The handle's `.id` wires subnetworks, firewalls and routers."
+    type: "string -> {{..}} -> Node" }
+network(local, opts): tf.resource("google_compute_network", local) @ {
+  name: local
+  auto_create_subnetworks: false
+} << opts
+
+` { doc: "`subnetwork(local, net, opts)` - a regional
+`google_compute_subnetwork` in `net` (a network handle).  `opts` carries
+`ip_cidr_range` (required) and `region`, plus `private_ip_google_access`,
+`secondary_ip_range` (handy for GKE), ...  The handle's `.id` wires
+instances and clusters."
+    type: "string -> Node -> {{ip_cidr_range: string, ..}} -> Node" }
+subnetwork(local, net, opts): tf.resource("google_compute_subnetwork", local) @ {
+  name: local
+  network: net.id
+} << opts
+
+# Firewall ------------------------------------------------------------
+
+` { doc: "`firewall(local, net, opts)` - a `google_compute_firewall` on
+`net`.  `opts` carries the `allow` / `deny` rule blocks (each `protocol`
+plus `ports`), `source_ranges` / `source_tags`, `target_tags` and
+`direction`.  Firewall rules are network-wide and select instances by tag,
+not by membership of a security group."
+    type: "string -> Node -> {{..}} -> Node" }
+firewall(local, net, opts): tf.resource("google_compute_firewall", local) @ {
+  name: local
+  network: net.id
+} << opts
+
+# Cloud Router and NAT ------------------------------------------------
+
+` { doc: "`router(local, net, opts)` - a `google_compute_router` on `net`.
+`opts` carries `region`.  The handle's name and region wire its NAT."
+    type: "string -> Node -> {{..}} -> Node" }
+router(local, net, opts): tf.resource("google_compute_router", local) @ {
+  name: local
+  network: net.id
+} << opts
+
+` { doc: "`router-nat(local, rtr, opts)` - a `google_compute_router_nat`
+(Cloud NAT) on `rtr` (a router handle, whose name and region it reuses).
+Defaults auto-allocate NAT ips and NAT every subnet range; override via
+`opts`."
+    type: "string -> Node -> {{..}} -> Node" }
+router-nat(local, rtr, opts): tf.resource("google_compute_router_nat", local) @ {
+  name: local
+  router: rtr.attr(:name)
+  region: rtr.attr(:region)
+  nat_ip_allocate_option: "AUTO_ONLY"
+  source_subnetwork_ip_ranges_to_nat: "ALL_SUBNETWORKS_ALL_IP_RANGES"
+} << opts

@@ -1,0 +1,73 @@
+{ doc: "A GCP network generated as Terraform JSON (Google provider v6,
+`hashicorp/google`).
+
+The same shape as the AWS VPC example, but in GCP's model - which is
+where the contrast shows:
+
+  - the network is **global**; one **regional** subnet already spans every
+    zone in its region, so there is no per-AZ subnet fan-out;
+  - access is the **network firewall**, selecting instances by *tag*
+    (`allow-ssh` opens 22 only to instances tagged `ssh`), not by
+    security-group membership;
+  - private egress is **Cloud NAT** - a config on a Cloud Router, not a
+    gateway resource.
+
+Everything is wired to the network by handle, so a mistyped reference is a
+Eucalypt error rather than a broken plan.
+
+Render (from the `terraform/` directory):
+
+    eu -j examples/gcp-network.eu > gcp-network.tf.json
+    terraform init && terraform validate
+
+Credentials come from Application Default Credentials
+(`GOOGLE_APPLICATION_CREDENTIALS` or `gcloud auth`); nothing sensitive
+appears in the JSON."
+
+  import: ["tf=../tf.eu", "gcp=../gcp.eu"] }
+
+project: "acme-prod"
+gcp-region: "europe-west1"
+
+# ---- Network -------------------------------------------------------
+
+net: gcp.network("main"){}
+
+# One regional subnet - it already covers europe-west1-{b,c,d}, so the
+# per-AZ `map` the AWS example needs simply isn't required here.
+app-subnet: gcp.subnetwork("app", net){
+  ip_cidr_range: "10.0.0.0/20"
+  region: gcp-region
+  private_ip_google_access: true
+}
+
+# ---- Firewall (tag-targeted, network-wide) -------------------------
+
+allow-internal: gcp.firewall("allow-internal", net){
+  direction: "INGRESS"
+  allow: [
+    { protocol: "tcp", ports: ["0-65535"] },
+    { protocol: "udp", ports: ["0-65535"] },
+    { protocol: "icmp" },
+  ]
+  source_ranges: ["10.0.0.0/8"]
+}
+
+allow-ssh: gcp.firewall("allow-ssh", net){
+  direction: "INGRESS"
+  allow: [{ protocol: "tcp", ports: ["22"] }]
+  source_ranges: ["0.0.0.0/0"]
+  target_tags: ["ssh"]
+}
+
+# ---- Cloud NAT (private egress) ------------------------------------
+
+router: gcp.router("main", net){ region: gcp-region }
+nat: gcp.router-nat("main", router){}
+
+# ---- Document ------------------------------------------------------
+
+all-nodes: [net, app-subnet, allow-internal, allow-ssh, router, nat]
+
+` :main
+main: tf.document(gcp.provider-config(project, gcp-region, "~> 6") ‖ all-nodes)
