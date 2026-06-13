@@ -1,0 +1,61 @@
+{ doc: "AWS EKS (Kubernetes) constructors for the Terraform-JSON core
+(`tf.eu`), targeting the AWS provider v6 (`hashicorp/aws`).
+
+EKS is where the cross-module story pays off: a cluster pulls together a
+VPC's subnets (from `aws.eu`) and IAM roles (from `aws-iam.eu`), and runs
+workloads two ways - a managed `node-group` on EC2, or a `fargate-profile`
+for serverless pods.  Every cross-reference - cluster role, node role,
+pod-execution role, subnet ids, cluster name - is threaded by handle, so
+the whole stack stays one checked model rather than a sheaf of matching
+ARN strings.
+
+  - cluster          : an aws_eks_cluster, in a VPC, by cluster-role handle
+  - node-group       : an aws_eks_node_group (managed EC2 nodes)
+  - fargate-profile  : an aws_eks_fargate_profile (serverless pods)
+
+Credentials come from the standard AWS environment, so no secrets appear
+in the generated JSON."
+
+  requires: ">=0.8"
+  import: "tf=tf.eu" }
+
+# Cluster -------------------------------------------------------------
+
+` { doc: "`cluster(local, role, subnets, opts)` - an `aws_eks_cluster`
+named `local`, assuming `role` (a cluster-role handle) and placed across
+`subnets` (a list of subnet handles).  `opts` carries `version` and any
+further `vpc_config` / `access_config`.  The handle's `.attr(:name)` wires
+node groups and Fargate profiles."
+    type: "string -> Node -> [Node] -> {{..}} -> Node" }
+cluster(local, role, subnets, opts): tf.resource("aws_eks_cluster", local) @ {
+  name: local
+  role_arn: role.attr(:arn)
+  vpc_config: { subnet_ids: subnets map(.id) }
+} << opts
+
+# Compute: managed nodes and Fargate ----------------------------------
+
+` { doc: "`node-group(local, cluster, role, subnets, opts)` - an
+`aws_eks_node_group` of managed EC2 nodes for `cluster` (an EKS cluster
+handle), assuming `role` (a node-role handle), across `subnets`.
+`scaling_config` defaults to 1/2/3 (min/desired/max); override via `opts`
+along with `instance_types`, `labels`, `taint`, ..."
+    type: "string -> Node -> Node -> [Node] -> {{..}} -> Node" }
+node-group(local, cluster, role, subnets, opts): tf.resource("aws_eks_node_group", local) @ {
+  cluster_name: cluster.attr(:name)
+  node_role_arn: role.attr(:arn)
+  subnet_ids: subnets map(.id)
+  scaling_config: { desired_size: 2, min_size: 1, max_size: 3 }
+} << opts
+
+` { doc: "`fargate-profile(local, cluster, role, subnets, opts)` - an
+`aws_eks_fargate_profile` running serverless pods for `cluster`, assuming
+`role` (a pod-execution-role handle), across `subnets`.  `selector`
+defaults to the `default` namespace; override via `opts`."
+    type: "string -> Node -> Node -> [Node] -> {{..}} -> Node" }
+fargate-profile(local, cluster, role, subnets, opts): tf.resource("aws_eks_fargate_profile", local) @ {
+  cluster_name: cluster.attr(:name)
+  pod_execution_role_arn: role.attr(:arn)
+  subnet_ids: subnets map(.id)
+  selector: [{ namespace: "default" }]
+} << opts

@@ -2,7 +2,7 @@
 # Cloudflare DNS (cloudflare.eu) and WAF (cloudflare-waf.eu) modules.
 #
 # Run with: eu test tests.eu
-{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu", "gh=github.eu", "aws=aws.eu", "s3=aws-s3.eu"] }
+{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu", "gh=github.eu", "aws=aws.eu", "s3=aws-s3.eu", "ec2=aws-ec2.eu", "iam=aws-iam.eu", "eks=aws-eks.eu"] }
 
 # ---- Core: references, handles, document assembly -------------------
 
@@ -338,4 +338,100 @@ test-s3-private: {
   γ: doc.resource.aws_s3_bucket_versioning.assets.versioning_configuration.status = :Enabled
   δ: doc.resource.aws_s3_bucket_server_side_encryption_configuration.assets.rule.apply_server_side_encryption_by_default.sse_algorithm = "AES256"
   RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+# ---- EC2: compute composed onto the VPC by handle ------------------
+
+` { target: :test-ec2-instance }
+test-ec2-instance: {
+  v: aws.vpc("main"){ cidr_block: "10.0.0.0/16" }
+  sn: aws.subnet("app-0", v){ cidr_block: "10.0.0.0/24" }
+  sg: aws.security-group("app", v){ ingress: [] }
+  img: ec2.ami("al2023"){ owners: ["amazon"] }
+  i: ec2.instance("web", img, sn){ instance_type: "t3.micro", vpc_security_group_ids: [sg.id] }
+  α: img.type = "aws_ami"                                  # a data source
+  β: i.body.ami = "${{data.aws_ami.al2023.id}}"             # wired to the AMI handle
+  γ: i.body.subnet_id = "${{aws_subnet.app-0.id}}"
+  δ: (i.body.vpc_security_group_ids head) = "${{aws_security_group.app.id}}"
+  ε: i.body.instance_type = "t3.micro"
+  RESULT: (α ∧ β ∧ γ ∧ δ ∧ ε) then(:PASS, :FAIL)
+}
+
+` { target: :test-ec2-asg }
+test-ec2-asg: {
+  v: aws.vpc("main"){ cidr_block: "10.0.0.0/16" }
+  sn0: aws.subnet("app-0", v){ cidr_block: "10.0.0.0/24" }
+  sn1: aws.subnet("app-1", v){ cidr_block: "10.0.1.0/24" }
+  img: ec2.ami("al2023"){ owners: ["amazon"] }
+  lt: ec2.launch-template("web", img){ instance_type: "t3.small" }
+  asg: ec2.autoscaling-group("web", lt, [sn0, sn1]){ min_size: 2, max_size: 6 }
+  α: lt.body.image_id = "${{data.aws_ami.al2023.id}}"
+  β: asg.body.launch_template.id = "${{aws_launch_template.web.id}}"
+  γ: asg.body.launch_template.version = "$Latest"
+  δ: asg.body.vpc_zone_identifier = ["${{aws_subnet.app-0.id}}", "${{aws_subnet.app-1.id}}"]  # map(.id) over handles
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+` { target: :test-ec2-volume }
+test-ec2-volume: {
+  v: aws.vpc("main"){ cidr_block: "10.0.0.0/16" }
+  sn: aws.subnet("app-0", v){ cidr_block: "10.0.0.0/24" }
+  img: ec2.ami("al2023"){ owners: ["amazon"] }
+  i: ec2.instance("web", img, sn){ instance_type: "t3.micro" }
+  vol: ec2.ebs-volume("data", "eu-west-1a"){ size: 20, type: "gp3" }
+  att: ec2.volume-attachment("data", "/dev/sdh", vol, i)
+  α: vol.body.availability_zone = "eu-west-1a"
+  β: att.body.volume_id = "${{aws_ebs_volume.data.id}}"
+  γ: att.body.instance_id = "${{aws_instance.web.id}}"
+  δ: att.body.device_name = "/dev/sdh"
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+# ---- IAM: service roles (trust policy + managed attachments) --------
+
+` { target: :test-iam-service-role }
+test-iam-service-role: {
+  r: iam.service-role("eks-node", "ec2.amazonaws.com", [
+    "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy",
+    "arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy",
+  ])
+  attach0: r.nodes tail head                              # first attachment (role is the head)
+  α: r.handle.address = "aws_iam_role.eks-node"
+  β: (r.nodes count) = 3                                  # role + 2 attachments
+  γ: attach0.body.role = "${{aws_iam_role.eks-node.name}}"   # attachment wired to the role
+  δ: r.handle.body.assume_role_policy str.contains?("ec2.amazonaws.com")  # JSON trust policy
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+# ---- EKS: cluster + node group + Fargate, composed by handle -------
+
+` { target: :test-eks-cluster }
+test-eks-cluster: {
+  v: aws.vpc("main"){ cidr_block: "10.0.0.0/16" }
+  sn0: aws.subnet("p-0", v){ cidr_block: "10.0.0.0/24" }
+  sn1: aws.subnet("p-1", v){ cidr_block: "10.0.1.0/24" }
+  cr: iam.service-role("eks-cluster", "eks.amazonaws.com", ["arn:aws:iam::aws:policy/AmazonEKSClusterPolicy"])
+  c: eks.cluster("main", cr.handle, [sn0, sn1]){ version: "1.30" }
+  α: c.body.name = "main"
+  β: c.body.role_arn = "${{aws_iam_role.eks-cluster.arn}}"
+  γ: c.body.vpc_config.subnet_ids = ["${{aws_subnet.p-0.id}}", "${{aws_subnet.p-1.id}}"]
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
+
+` { target: :test-eks-compute }
+test-eks-compute: {
+  v: aws.vpc("main"){ cidr_block: "10.0.0.0/16" }
+  sn: aws.subnet("p-0", v){ cidr_block: "10.0.0.0/24" }
+  cr: iam.service-role("eks-cluster", "eks.amazonaws.com", [])
+  nr: iam.service-role("eks-node", "ec2.amazonaws.com", [])
+  fr: iam.service-role("eks-fargate", "eks-fargate-pods.amazonaws.com", [])
+  c: eks.cluster("main", cr.handle, [sn]){}
+  ng: eks.node-group("default", c, nr.handle, [sn]){ instance_types: ["t3.medium"] }
+  fp: eks.fargate-profile("serverless", c, fr.handle, [sn]){ selector: [{ namespace: "serverless" }] }
+  α: ng.body.cluster_name = "${{aws_eks_cluster.main.name}}"     # node group wires the cluster name
+  β: ng.body.scaling_config.max_size = 3                          # default, overridable
+  γ: ng.body.node_role_arn = "${{aws_iam_role.eks-node.arn}}"
+  δ: fp.body.pod_execution_role_arn = "${{aws_iam_role.eks-fargate.arn}}"
+  ε: (fp.body.selector head).namespace = "serverless"
+  RESULT: (α ∧ β ∧ γ ∧ δ ∧ ε) then(:PASS, :FAIL)
 }

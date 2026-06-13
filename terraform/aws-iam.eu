@@ -1,0 +1,60 @@
+{ doc: "AWS IAM constructors for the Terraform-JSON core (`tf.eu`),
+targeting the AWS provider v6 (`hashicorp/aws`).
+
+A focused slice of IAM - enough to give services the roles they need.
+Trust and permission policies are authored as ordinary eucalypt data and
+JSON-encoded with `render-as(:json)` at the boundary, so a policy is
+checked data rather than an opaque string.  `service-role` assembles the
+common shape - a role a service can assume, with a set of managed policies
+attached - in one call, which is what EKS (see `aws-eks.eu`) needs three
+times over.
+
+  - role                    : an aws_iam_role
+  - assume-role             : a service trust-policy document
+  - role-policy-attachment  : attach a managed policy (by ARN) to a role
+  - service-role            : role + trust policy + managed attachments"
+
+  requires: ">=0.8"
+  import: "tf=tf.eu" }
+
+# Roles ---------------------------------------------------------------
+
+` { doc: "`role(local, opts)` - an `aws_iam_role`.  `opts` carries `name`
+and `assume_role_policy` (a JSON trust-policy string - see `assume-role`).
+The handle's `.attr(:name)` and `.attr(:arn)` wire attachments and the
+services that consume the role."
+    type: "string -> {{..}} -> Node" }
+role(local, opts): tf.resource("aws_iam_role", local) @ {} << opts
+
+` { doc: "`assume-role(service)` - a trust-policy *document block* letting
+`service` (an AWS service principal such as `eks.amazonaws.com`) assume a
+role.  JSON-encode it with `render-as(:json)` for a role's
+`assume_role_policy`."
+    type: "string -> {{..}}" }
+assume-role(service): {
+  Version: "2012-10-17"
+  Statement: [{ Effect: "Allow", Principal: { Service: service }, Action: "sts:AssumeRole" }]
+}
+
+` { doc: "`role-policy-attachment(local, r, policy-arn)` - an
+`aws_iam_role_policy_attachment` binding the managed policy `policy-arn`
+to `r` (a role handle)."
+    type: "string -> Node -> string -> Node" }
+role-policy-attachment(local, r, policy-arn): tf.resource("aws_iam_role_policy_attachment", local) @ {
+  role: r.attr(:name)
+  policy_arn: policy-arn
+}
+
+# Convenience ---------------------------------------------------------
+
+` { doc: "`service-role(local, service, arns)` - a role `service` can
+assume, with each managed policy in `arns` attached.  Returns a block with
+`.handle` (the role) and `.nodes` (the role plus its attachments) to
+splice into a `document`."
+    type: "string -> string -> [string] -> {{handle: Node, nodes: [Node]}}" }
+service-role(local, service, arns): {
+  handle: role(local, { name: local, assume_role_policy: assume-role(service) render-as(:json) })
+  attach([i, arn]): role-policy-attachment("{local}-{i}", handle, arn)
+  attachments: zip(range(0, arns count), arns) map(attach)
+  nodes: cons(handle, attachments)
+}

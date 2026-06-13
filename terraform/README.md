@@ -55,6 +55,9 @@ waf.all-of[
 | `github.eu` | GitHub (provider **v6**, `integrations/github`) — repositories, branch protection (by repo node id), teams + repository access, collaborators, and Actions secrets. The first non-Cloudflare provider — same `tf.eu` core, confirming it is genuinely provider-agnostic. |
 | `aws.eu` | AWS (provider **v6**, `hashicorp/aws`) — the VPC networking stack: VPC, public + private subnets, internet gateway, NAT gateways with Elastic IPs, route tables / routes, associations, and security groups with `ingress` / `egress` (including SG-to-SG references). Exercises the handle pattern at scale, plus availability-zone fan-out and generation-time CIDRs — all on the same unchanged `tf.eu` core. |
 | `aws-s3.eu` | AWS S3 (provider **v6**) — buckets plus the modern split-out config resources (`_versioning`, `_server_side_encryption_configuration`, `_public_access_block`, `_lifecycle_configuration`, `_policy`). One bucket handle wires every config resource — in HCL each repeats `bucket = aws_s3_bucket.x.id` — and policy documents are authored as eucalypt data, JSON-encoded with `render-as` at the boundary. `private-bucket` hardens a bucket in one call. |
+| `aws-ec2.eu` | AWS EC2 (provider **v6**) — compute on a VPC: an `aws_ami` data source, key pairs, instances (in a subnet, by AMI handle), launch templates and autoscaling groups (across a list of subnet handles), and EBS volumes with attachments. Instances and the ASG reference subnets, security groups and the AMI by handle. |
+| `aws-iam.eu` | AWS IAM (provider **v6**) — roles, service trust policies (`assume-role`), and managed-policy attachments. Policies are eucalypt data, JSON-encoded at the boundary; `service-role` assembles a role plus its attachments in one call. |
+| `aws-eks.eu` | AWS EKS (provider **v6**) — a Kubernetes cluster with two kinds of compute: a managed `node-group` on EC2 and a `fargate-profile` for serverless pods. Pulls VPC subnets (`aws.eu`) and IAM roles (`aws-iam.eu`) together by handle — the cross-module story end to end. |
 
 ## Running
 
@@ -69,6 +72,8 @@ eu -j examples/cloudflare-workers.eu > workers.tf.json
 eu -j examples/github.eu > github.tf.json
 eu -j examples/aws-vpc.eu > vpc.tf.json
 eu -j examples/aws-s3.eu > s3.tf.json
+eu -j examples/aws-ec2.eu > ec2.tf.json
+eu -j examples/aws-eks.eu > eks.tf.json
 terraform init && terraform validate           # offline; no credentials needed
 ```
 
@@ -102,8 +107,17 @@ at apply time; no secrets appear in the generated JSON.
   encryption, a locked public-access block and lifecycle rules spelt out
   as individual resources, and an `assets` bucket hardened in one
   `private-bucket` call, plus a TLS-only bucket policy (the
-  `aws:SecureTransport` condition key built with `block` + `sym`, the
-  document JSON-encoded). 10 resources.
+  `aws:SecureTransport` condition key written as a single-quoted
+  identifier, the document JSON-encoded). 10 resources.
+- `examples/aws-ec2.eu` — an app tier on a VPC: an AMI lookup, a key pair,
+  a web fleet (launch template + autoscaling group across two AZs, with
+  `user_data` base64-encoded at generation time), and a stateful instance
+  with an attached EBS volume — all compute wired to the network by handle.
+  10 resources + 2 data sources.
+- `examples/aws-eks.eu` — an EKS cluster composed from three modules: a VPC
+  and subnets (`aws.eu`), three IAM service roles (`aws-iam.eu`), and the
+  cluster with a managed node group and a Fargate profile (`aws-eks.eu`),
+  every ARN and subnet id threaded by handle. 14 resources + 1 data source.
 
 ## Types
 
@@ -130,26 +144,29 @@ Not every domain has enums: `aws.eu` networking is free-form CIDRs and
 ports, so its safety comes from the `Node` handle types (a mistyped
 cross-reference is an error) and from required opts fields — `vpc` and
 `subnet` annotate their options as `{{cidr_block: string, ..}}`, so a
-subnet with no CIDR fails `check`. `aws-s3.eu` leans on the same handles,
-and on `render-as(:json)` to turn a policy *document* into the string the
-provider wants — so a bucket policy is ordinary eucalypt data, checked
-like any other value, not an opaque blob.
+subnet with no CIDR fails `check`. `aws-s3.eu` and `aws-iam.eu` lean on the
+same handles, and on `render-as(:json)` to turn a policy *document* into
+the string the provider wants — so a bucket policy or an IAM trust policy
+is ordinary eucalypt data, checked like any other value, not an opaque
+blob.
 
 ## Roadmap
 
 **Next:**
 
-- More AWS — EC2, EKS / Fargate, then IAM and RDS. (`aws-vpc.eu` covers
-  public + private subnets; `aws-s3.eu` covers buckets and their config
-  resources.)
+- More AWS — ECS / Fargate services, RDS, CloudFront, and deeper IAM
+  (inline policies, OIDC). (`aws-ec2.eu` covers instances + autoscaling,
+  `aws-iam.eu` roles, and `aws-eks.eu` the cluster with managed-node and
+  Fargate compute.)
 - More Cloudflare — Zero Trust / Access, load balancing, account / ops.
 
 With Cloudflare, GitHub and AWS all sharing one unchanged `tf.eu` core,
 the provider-agnostic claim holds in practice — adding a provider is
-mostly constructor data entry. `aws-s3.eu` is the latest: it leans on the
-same handle pattern to wire S3's many split-out config resources to a
-single bucket, and on `render-as(:json)` to author policy documents as
-data rather than opaque strings.
+mostly constructor data entry. The AWS compute modules push further on
+*composition*: `aws-eks.eu` pulls a VPC (`aws.eu`), IAM roles
+(`aws-iam.eu`) and the cluster's own node-group and Fargate compute into
+one model, every cross-reference threaded by handle rather than written
+out as a matching ARN string.
 
 **Possible improvements** (raised, not scheduled):
 

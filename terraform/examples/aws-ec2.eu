@@ -1,0 +1,118 @@
+{ doc: "An AWS compute tier generated as Terraform JSON (provider v6,
+`hashicorp/aws`), composed onto a VPC from `aws.eu`.
+
+The model is a small app tier on a private network:
+
+  - a VPC with one subnet per availability zone and an app security group
+    (all from `aws.eu`);
+  - an AMI looked up by the `aws_ami` data source (latest Amazon Linux
+    2023), and an SSH key pair;
+  - a web fleet - a launch template plus an autoscaling group spread across
+    the subnets, its `user_data` cloud-init base64-encoded at generation
+    time;
+  - a stateful instance with an encrypted EBS data volume attached.
+
+Everything compute-side is wired to the network by handle: instances and
+the ASG reference the subnets, security group and AMI through their
+handles, so a mistyped cross-reference is a Eucalypt error, not a string
+that fails late in `terraform apply`.
+
+Render (from the `terraform/` directory):
+
+    eu -j examples/aws-ec2.eu > ec2.tf.json
+    terraform init && terraform validate
+
+Credentials come from the standard AWS environment; nothing sensitive
+appears in the JSON."
+
+  import: ["tf=../tf.eu", "aws=../aws.eu", "ec2=../aws-ec2.eu"] }
+
+region: "eu-west-1"
+
+# ---- Network (from aws.eu) -----------------------------------------
+
+azs-wanted: [0, 1]
+azs: aws.availability-zones("available")
+vpc: aws.vpc("main"){ cidr_block: "10.0.0.0/16", tags: { Name: "main" } }
+
+# One app subnet per availability zone - CIDR and AZ computed here.
+app-subnet(i): aws.subnet("app-{i}", vpc){
+  cidr_block: "10.0.{i}.0/24"
+  availability_zone: azs.attr("names[{i}]")
+  tags: { Name: "app-{i}" }
+}
+app-subnets: azs-wanted map(app-subnet)
+
+app-sg: aws.security-group("app", vpc){
+  name: "app"
+  description: "App tier: HTTPS in, all out"
+  ingress: [
+    { from_port: 443, to_port: 443, protocol: "tcp", cidr_blocks: ["0.0.0.0/0"], description: "HTTPS" },
+  ]
+  egress: [
+    { from_port: 0, to_port: 0, protocol: "-1", cidr_blocks: ["0.0.0.0/0"], description: "all outbound" },
+  ]
+}
+
+# ---- Image and key --------------------------------------------------
+
+linux: ec2.ami("al2023"){
+  owners: ["amazon"]
+  filter: [
+    { name: "name", values: ["al2023-ami-2023.*-x86_64"] },
+    { name: "architecture", values: ["x86_64"] },
+  ]
+}
+
+deploy-key: ec2.key-pair("deploy"){
+  key_name: "deploy"
+  public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyForDocsOnly deploy@acme"
+}
+
+# ---- Web fleet: launch template + autoscaling group ----------------
+
+# cloud-init, base64-encoded at generation time (what HCL needs jsonencode
+# / templatefile / filebase64 for).
+web-init: c"#!/bin/bash\ndnf install -y nginx\nsystemctl enable --now nginx\n" str.base64-encode
+
+web-lt: ec2.launch-template("web", linux){
+  instance_type: "t3.small"
+  key_name: deploy-key.attr(:key_name)
+  vpc_security_group_ids: [app-sg.id]
+  user_data: web-init
+}
+
+web-asg: ec2.autoscaling-group("web", web-lt, app-subnets){
+  min_size: 2
+  max_size: 6
+  desired_capacity: 2
+  health_check_type: "EC2"
+}
+
+# ---- A stateful instance with an attached EBS volume ----------------
+
+bastion: ec2.instance("bastion", linux, app-subnets head){
+  instance_type: "t3.micro"
+  key_name: deploy-key.attr(:key_name)
+  vpc_security_group_ids: [app-sg.id]
+  tags: { Name: "bastion" }
+}
+
+# The volume must sit in the same AZ as the instance it serves.
+bastion-data: ec2.ebs-volume("bastion-data", azs.attr("names[0]")){
+  size: 50
+  type: "gp3"
+  encrypted: true
+  tags: { Name: "bastion-data" }
+}
+bastion-attach: ec2.volume-attachment("bastion-data", "/dev/sdh", bastion-data, bastion)
+
+# ---- Document ------------------------------------------------------
+
+all-nodes: concat[
+  [vpc, azs, app-sg, linux, deploy-key, web-lt, web-asg, bastion, bastion-data, bastion-attach],
+  app-subnets,
+]
+
+` :main
+main: tf.document(aws.provider-config(region, "~> 6") ‖ all-nodes)
