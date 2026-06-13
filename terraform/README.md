@@ -53,7 +53,7 @@ waf.all-of[
 | `cloudflare-waf.eu` | Cloudflare WAF / rate-limiting — `cloudflare_ruleset` constructors plus a wirefilter expression builder (`all-of`, `path-prefix`, `negate`, `country-in`, ...). |
 | `cloudflare-workers.eu` | Cloudflare Workers dev platform — KV / R2 / D1 storage, a `cloudflare_workers_script` with typed `bindings` (KV / R2 / D1 / plain-text / secret / service), and `cloudflare_workers_route`. Bindings thread the storage handles' apply-time ids. |
 | `github.eu` | GitHub (provider **v6**, `integrations/github`) — repositories, branch protection (by repo node id), teams + repository access, collaborators, and Actions secrets. The first non-Cloudflare provider — same `tf.eu` core, confirming it is genuinely provider-agnostic. |
-| `aws.eu` | AWS (provider **v6**, `hashicorp/aws`) — the VPC networking stack: VPC, subnets, internet gateway, route tables / routes, route-table associations, and security groups with `ingress` / `egress`. Exercises the handle pattern at scale, plus availability-zone fan-out and generation-time CIDRs — all on the same unchanged `tf.eu` core. |
+| `aws.eu` | AWS (provider **v6**, `hashicorp/aws`) — the VPC networking stack: VPC, public + private subnets, internet gateway, NAT gateways with Elastic IPs, route tables / routes, associations, and security groups with `ingress` / `egress` (including SG-to-SG references). Exercises the handle pattern at scale, plus availability-zone fan-out and generation-time CIDRs — all on the same unchanged `tf.eu` core. |
 
 ## Running
 
@@ -90,11 +90,12 @@ at apply time; no secrets appear in the generated JSON.
   handle: branch protection by the repo's node id, a team's access by the
   team id and repo name, a collaborator, and an Actions secret from a
   Terraform variable.
-- `examples/aws-vpc.eu` — a VPC networking baseline: one public subnet per
-  availability zone (CIDR and AZ computed at generation time), an internet
-  gateway, a public route table + default route, route-table associations
-  and a web security group — the `count` / `for_each` fan-out done as an
-  ordinary `map`, all wired to the VPC by handle. Renders to 11 resources.
+- `examples/aws-vpc.eu` — a two-tier VPC across three AZs: public subnets
+  (internet gateway + route) and private subnets (a per-AZ NAT gateway +
+  Elastic IP for outbound egress), plus web and app security groups (the
+  app tier wired to the web SG by handle). Every CIDR and AZ is computed at
+  generation time and the whole per-AZ fan-out is an ordinary `map`; it
+  renders to 30 resources.
 
 ## Types
 
@@ -127,15 +128,16 @@ subnet with no CIDR fails `check`.
 
 **Next:**
 
-- More AWS — IAM, S3, EC2 / Lambda compute, RDS; plus NAT gateways and
-  private subnets to round out `aws-vpc.eu`.
+- More AWS — S3, EC2, EKS / Fargate, then IAM and RDS. (`aws-vpc.eu` now
+  covers both public and private subnet tiers.)
 - More Cloudflare — Zero Trust / Access, load balancing, account / ops.
 
 With Cloudflare, GitHub and AWS all sharing one unchanged `tf.eu` core,
 the provider-agnostic claim holds in practice — adding a provider is
 mostly constructor data entry. `aws.eu` (VPC networking) is the latest:
-the handle pattern at scale, with availability-zone fan-out and
-generation-time CIDRs done as an ordinary `map`.
+the handle pattern at scale, with a per-AZ public/private fan-out —
+subnets, NAT gateways, route tables and associations — done as an ordinary
+`map`.
 
 **Possible improvements** (raised, not scheduled):
 

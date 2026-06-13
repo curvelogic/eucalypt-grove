@@ -10,6 +10,10 @@ is computed at *generation* time - in particular the subnet CIDRs and the
 availability-zone fan-out (see `examples/aws-vpc.eu`), which is where
 Eucalypt earns its keep over HCL `count` / `for_each`.
 
+A subnet is public or private purely by *routing*: public subnets send
+0.0.0.0/0 to the internet gateway, private subnets to a per-AZ NAT gateway
+(outbound only).  See `examples/aws-vpc.eu` for both tiers.
+
 Credentials come from the standard AWS environment (`AWS_PROFILE`,
 `AWS_ACCESS_KEY_ID`, ...), so no secrets appear in the generated JSON.
 
@@ -20,6 +24,7 @@ Credentials come from the standard AWS environment (`AWS_PROFILE`,
   - internet-gateway          : an aws_internet_gateway (by vpc id)
   - route-table / route       : a route table and a standalone route
   - route-table-association   : associate a subnet with a route table
+  - eip / nat-gateway         : an Elastic IP and a NAT gateway (private egress)
   - security-group            : an aws_security_group with ingress/egress"
 
   requires: ">=0.8"
@@ -91,6 +96,24 @@ route-table-association(local, subnet, rt): tf.resource("aws_route_table_associa
   subnet_id: subnet.id
   route_table_id: rt.id
 }
+
+# NAT gateways --------------------------------------------------------
+
+` { doc: "`eip(local, opts)` - an `aws_eip` for NAT egress; `domain`
+defaults to `vpc`.  The handle's `.id` is the allocation id a NAT gateway
+consumes."
+    type: "string -> {{..}} -> Node" }
+eip(local, opts): tf.resource("aws_eip", local) @ { domain: "vpc" } << opts
+
+` { doc: "`nat-gateway(local, eip, subnet, opts)` - an `aws_nat_gateway`
+placed in `subnet` (a *public* subnet handle) and allocated `eip` (an EIP
+handle).  Its `.id` is the next hop for a private route table's default
+route, so private subnets get outbound-only internet access."
+    type: "string -> Node -> Node -> {{..}} -> Node" }
+nat-gateway(local, eip, subnet, opts): tf.resource("aws_nat_gateway", local) @ {
+  allocation_id: eip.id
+  subnet_id: subnet.id
+} << opts
 
 # Security groups -----------------------------------------------------
 

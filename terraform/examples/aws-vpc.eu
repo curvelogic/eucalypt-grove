@@ -1,12 +1,13 @@
 { doc: "An AWS VPC networking baseline, generated as Terraform JSON
 (provider v6, `hashicorp/aws`).
 
-One compact model expands into a working public-subnet tier: a VPC, an
-internet gateway, a public route table with a default route, a security
-group, and one subnet per availability zone - each with a CIDR and an AZ
-computed at generation time, then associated with the route table.  This
-is the `count` / `for_each` fan-out that HCL makes awkward, done with an
-ordinary `map`.
+One compact model expands into a working two-tier VPC across three
+availability zones: a public tier (internet gateway, public route table, a
+subnet per AZ) and a private tier (a subnet per AZ, each routed out
+through its own zonal NAT gateway), plus web and app security groups.
+Every subnet's CIDR and AZ is computed at generation time, and the whole
+per-AZ fan-out - subnets, NAT gateways, route tables, associations - is an
+ordinary `map` over a list of AZ indices, not HCL `count` / `for_each`.
 
 Everything downstream is wired to the VPC by handle, so a mistyped
 reference is a Eucalypt error rather than a silently broken string.
@@ -55,7 +56,36 @@ internet-route: aws.route("internet", public-rt, "0.0.0.0/0", { gateway_id: igw.
 associate(s): aws.route-table-association(s.name, s, public-rt)
 associations: public-subnets map(associate)
 
-# ---- Security group ------------------------------------------------
+# ---- Private tier (egress via NAT) ---------------------------------
+
+# One private subnet per AZ.  The third octet is 10 + i, computed here in
+# eucalypt - interpolation takes a bare token, not arithmetic - and these
+# subnets get no public IP: they reach the internet outbound only.
+private-subnet(i): private-subnet-at(i, i + 10)
+private-subnet-at(i, oct): aws.subnet("private-{i}", vpc){
+  cidr_block: "10.0.{oct}.0/24"
+  availability_zone: azs.attr("names[{i}]")
+  tags: { Name: "private-{i}" }
+}
+private-subnets: azs-wanted map(private-subnet)
+
+# A NAT gateway per AZ keeps egress zonal: an EIP, a gateway in that AZ's
+# public subnet, a private route table whose default route targets it, and
+# the association.  Each generator rebuilds the handles it needs by name -
+# referentially transparent, so each resource is still emitted just once.
+nat-eip(i): aws.eip("nat-{i}"){ tags: { Name: "nat-{i}" } }
+nat-gw(i): aws.nat-gateway("nat-{i}", nat-eip(i), public-subnet(i)){ tags: { Name: "nat-{i}" } }
+private-rt(i): aws.route-table("private-{i}", vpc){ tags: { Name: "private-{i}" } }
+private-route(i): aws.route("private-nat-{i}", private-rt(i), "0.0.0.0/0", { nat_gateway_id: nat-gw(i).id })
+private-assoc(i): aws.route-table-association("private-{i}", private-subnet(i), private-rt(i))
+
+nat-eips:       azs-wanted map(nat-eip)
+nat-gateways:   azs-wanted map(nat-gw)
+private-rts:    azs-wanted map(private-rt)
+private-routes: azs-wanted map(private-route)
+private-assocs: azs-wanted map(private-assoc)
+
+# ---- Security groups -----------------------------------------------
 
 web-sg: aws.security-group("web", vpc){
   name: "web"
@@ -69,12 +99,31 @@ web-sg: aws.security-group("web", vpc){
   ]
 }
 
+# The app tier accepts traffic only from the web tier - one security group
+# wired to another by handle (`web-sg.id`), not a hardcoded id.
+app-sg: aws.security-group("app", vpc){
+  name: "app"
+  description: "Private app tier: from web SG only, all out"
+  ingress: [
+    { from_port: 8080, to_port: 8080, protocol: "tcp", security_groups: [web-sg.id], description: "app from web" },
+  ]
+  egress: [
+    { from_port: 0, to_port: 0, protocol: "-1", cidr_blocks: ["0.0.0.0/0"], description: "all outbound" },
+  ]
+}
+
 # ---- Document ------------------------------------------------------
 
 all-nodes: concat[
-  [vpc, igw, public-rt, internet-route, web-sg],
+  [vpc, igw, public-rt, internet-route, web-sg, app-sg],
   public-subnets,
   associations,
+  private-subnets,
+  nat-eips,
+  nat-gateways,
+  private-rts,
+  private-routes,
+  private-assocs,
 ]
 
 ` :main
