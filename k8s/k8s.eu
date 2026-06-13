@@ -1,0 +1,83 @@
+{ doc: "Kubernetes manifest constructors, written in eucalypt.
+
+A workload is several resources that must agree: a Deployment's pod labels
+have to match its own selector *and* its Service's selector, or traffic
+silently goes nowhere.  Here the labels are derived once from the workload
+name and wired into all four places, so that mismatch can't happen.  Layer
+an overlay (replicas, resources, env) on with a deep merge, and render the
+set to the multi-document YAML `kubectl apply` takes.
+
+  - app-labels  : the label block for a workload, defined once
+  - container   : a pod container block
+  - deployment  : an apps/v1 Deployment (labels wired to selector + template)
+  - service     : a v1 Service (selector wired to the workload's labels)
+  - configmap   : a v1 ConfigMap
+  - manifest    : render a list of resources to multi-document YAML"
+
+  requires: ">=0.8" }
+
+# Labels --------------------------------------------------------------
+
+` { doc: "`app-labels(name)` - the `app: <name>` label shared by a
+workload's Deployment metadata, its pod template, its selector and its
+Service - defined once so they cannot drift apart."
+    type: "string -> {{..}}" }
+app-labels(name): { app: name }
+
+# Containers ----------------------------------------------------------
+
+` { doc: "`container(cname, img, opts)` - a pod container running image
+`img`.  `opts` carries `ports`, `env`, `resources`, `volumeMounts`, ..."
+    type: "string -> string -> {{..}} -> {{..}}" }
+container(cname, img, opts): { name: cname, image: img } << opts
+
+# Workloads -----------------------------------------------------------
+
+` { doc: "`deployment(app, ctr, opts)` - an `apps/v1` Deployment named
+`app` running `ctr` (a container block).  `app-labels(app)` is wired into the
+metadata, the selector and the pod template at once, so they always match.
+`opts` deep-merges into `spec` (`replicas`, `strategy`, ...) - the overlay
+point."
+    type: "string -> {{..}} -> {{..}} -> {{..}}" }
+deployment(app, ctr, opts): {
+  apiVersion: "apps/v1"
+  kind: "Deployment"
+  metadata: { name: app, labels: app-labels(app) }
+  spec: {
+    replicas: 1
+    selector: { matchLabels: app-labels(app) }
+    template: {
+      metadata: { labels: app-labels(app) }
+      spec: { containers: [ctr] }
+    }
+  } << opts
+}
+
+` { doc: "`service(app, opts)` - a `v1` Service named `app` whose selector
+is `app-labels(app)`, so it targets the matching Deployment's pods.  `opts`
+deep-merges into `spec` (`ports`, `type`, ...)."
+    type: "string -> {{..}} -> {{..}}" }
+service(app, opts): {
+  apiVersion: "v1"
+  kind: "Service"
+  metadata: { name: app, labels: app-labels(app) }
+  spec: { selector: app-labels(app), ports: [{ port: 80, targetPort: 80 }] } << opts
+}
+
+` { doc: "`configmap(app, entries)` - a `v1` ConfigMap named `app` with
+`entries` as its `data`."
+    type: "string -> {{..}} -> {{..}}" }
+configmap(app, entries): {
+  apiVersion: "v1"
+  kind: "ConfigMap"
+  metadata: { name: app }
+  data: entries
+}
+
+# Rendering -----------------------------------------------------------
+
+` { doc: "`manifest(resources)` - render a list of resource blocks to the
+multi-document YAML (`---`-separated) that `kubectl apply -f` accepts.
+Pair with `eu -x text`."
+    type: "[{{..}}] -> string" }
+manifest(resources): resources map(render-as(:yaml)) str.join-on("")

@@ -1,0 +1,39 @@
+{ doc: "A web application as Kubernetes manifests - a Deployment, a Service
+and a ConfigMap - generated from one compact model.
+
+The point eucalypt makes here is *consistency*: the labels are derived once
+from `app` and wired into the Deployment's metadata, its selector and its
+pod template, and into the Service's selector.  The classic
+selector-doesn't-match-the-pods bug - where a Service quietly routes to
+nothing - simply can't be expressed.  The ConfigMap's name is computed the
+same way, so the Deployment's `envFrom` always points at the right object.
+
+Render (from this directory) to the multi-document YAML kubectl applies:
+
+    eu -x text examples/web-app.eu | kubectl apply -f -"
+
+  import: ["k8s=../k8s.eu"] }
+
+app: "web"
+image: "nginx:1.27"
+
+# Settings for the app, as a ConfigMap named `<app>-config`.
+settings: k8s.configmap("{app}-config", { APP_ENV: "production", LOG_LEVEL: "info" })
+
+# The Deployment: a container that mounts the ConfigMap via envFrom, with
+# resource limits and three replicas (the overlay).
+web: k8s.deployment(app, k8s.container(app, image, {
+  ports: [{ containerPort: 80 }]
+  envFrom: [{ configMapRef: { name: "{app}-config" } }]
+  resources: {
+    requests: { cpu: "100m", memory: "128Mi" }
+    limits: { cpu: "500m", memory: "256Mi" }
+  }
+}), { replicas: 3 })
+
+# The Service - its selector is `labels(app)`, the same labels the pods
+# carry, so it targets them by construction.
+svc: k8s.service(app, { ports: [{ port: 80, targetPort: 80 }] })
+
+` :main
+main: k8s.manifest([settings, web, svc])
