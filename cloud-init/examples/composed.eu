@@ -1,0 +1,62 @@
+{ doc: "A host built by *composing* cloud-init fragments.
+
+Each fragment is a partial `#cloud-config` describing one role - a base, a
+Docker role, a monitoring role.  `combine` merges them into one config,
+concatenating the list-valued keys (`packages`, `runcmd`, `users`,
+`write_files`) so the roles stack instead of clobbering each other.  A host
+is then just the list of roles it plays - the fan-in eucalypt is good at,
+and exactly what plain YAML can't express.
+
+Render (from this directory):
+
+    eu -x text examples/composed.eu > user-data.yaml"
+
+  import: ["ci=../cloud-init.eu"] }
+
+# ---- Reusable role fragments ---------------------------------------
+
+ops-key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyForDocsOnly ops@admin"
+
+# Base: keep packages current, and an ops user with sudo.
+base: {
+  package_update: true
+  package_upgrade: true
+  packages: ["curl", "ca-certificates", "gnupg"]
+  users: [
+    ci.user("ops", {
+      sudo: "ALL=(ALL) NOPASSWD:ALL"
+      groups: ["sudo"]
+      ssh_authorized_keys: [ops-key]
+    }),
+  ]
+}
+
+# Docker role: install the engine and enable it.
+docker: {
+  packages: ["docker.io"]
+  runcmd: [["systemctl", "enable", "--now", "docker"]]
+}
+
+# Monitoring role: drop in a node_exporter unit and start it.
+node-exporter-unit: c"[Unit]
+Description=Prometheus node_exporter
+
+[Service]
+ExecStart=/usr/local/bin/node_exporter
+
+[Install]
+WantedBy=multi-user.target
+"
+monitoring: {
+  write_files: [
+    ci.write-file("/etc/systemd/system/node_exporter.service", node-exporter-unit, { permissions: "0644" }),
+  ]
+  runcmd: [["systemctl", "enable", "--now", "node_exporter"]]
+}
+
+# ---- This host plays all three roles -------------------------------
+
+config: ci.combine([base, docker, monitoring])
+
+` :main
+main: ci.cloud-config(config)

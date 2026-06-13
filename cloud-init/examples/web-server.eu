@@ -1,0 +1,54 @@
+{ doc: "A web-server bootstrap as a cloud-init `#cloud-config`, generated
+from eucalypt.
+
+The interesting part is the nginx server block: it is *templated* from the
+values at the top - change `domain` or `webroot` and the file content and
+the `runcmd` follow.  In a hand-written cloud-config those values are
+copied into several places by hand; here they are computed once.
+
+Render (from this directory):
+
+    eu -x text examples/web-server.eu > user-data.yaml"
+
+  import: ["ci=../cloud-init.eu"] }
+
+# ---- Compact model -------------------------------------------------
+
+domain: "shop.example.com"
+webroot: "/var/www/shop"
+deploy-key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyForDocsOnly deploy@ops"
+
+# An nginx server block, templated from the values above.  In a c-string,
+# `\{` / `\}` are literal braces and `{domain}` / `{webroot}` interpolate.
+nginx-site: c"server \{
+  listen 80 default_server;
+  server_name {domain};
+  root {webroot};
+  location / \{ try_files $uri $uri/ =404; \}
+\}
+"
+
+# ---- Config --------------------------------------------------------
+
+config: {
+  package_update: true
+  packages: ["nginx"]
+  write_files: [
+    ci.write-file("/etc/nginx/sites-available/default", nginx-site, { permissions: "0644" }),
+  ]
+  runcmd: [
+    ["mkdir", "-p", webroot],
+    ["systemctl", "enable", "--now", "nginx"],
+    ["systemctl", "reload", "nginx"],
+  ]
+  users: [
+    ci.user("deploy", {
+      sudo: "ALL=(ALL) NOPASSWD:ALL"
+      groups: ["www-data"]
+      ssh_authorized_keys: [deploy-key]
+    }),
+  ]
+}
+
+` :main
+main: ci.cloud-config(config)

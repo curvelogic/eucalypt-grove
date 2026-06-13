@@ -1,0 +1,41 @@
+# tests.eu — invariants for the cloud-init cloud-config helpers.
+#
+# Run with: eu test tests.eu
+{ import: "ci=cloud-init.eu" }
+
+# ---- Entry helpers -------------------------------------------------
+
+` { target: :test-entries }
+test-entries: {
+  f: ci.write-file("/etc/motd", "hi", { permissions: "0644" })
+  u: ci.user("deploy", { sudo: "ALL=(ALL) NOPASSWD:ALL" })
+  α: f = { path: "/etc/motd"  content: "hi"  permissions: "0644" }
+  β: u = { name: "deploy"  sudo: "ALL=(ALL) NOPASSWD:ALL" }
+  RESULT: (α ∧ β) then(:PASS, :FAIL)
+}
+
+# ---- Composition: list-valued keys concatenate ---------------------
+
+` { target: :test-combine }
+test-combine: {
+  base: { package_update: true, packages: ["curl"], users: [ci.user("ops", {})] }
+  docker: { packages: ["docker.io"], runcmd: [["systemctl", "start", "docker"]] }
+  more: { packages: ["git"], users: [ci.user("deploy", {})] }
+  c: ci.combine([base, docker, more])
+  α: c.packages = ["curl", "docker.io", "git"]               # list keys concatenate ...
+  β: (c.users map(.name)) = ["ops", "deploy"]                 # ... across every fragment
+  γ: c.package_update = true                                   # a scalar key survives
+  δ: c.runcmd = [["systemctl", "start", "docker"]]
+  ε: (c has(:bootcmd)) = false                                 # an absent list key is omitted
+  RESULT: (α ∧ β ∧ γ ∧ δ ∧ ε) then(:PASS, :FAIL)
+}
+
+# ---- Rendering to a #cloud-config document -------------------------
+
+` { target: :test-render }
+test-render: {
+  doc: ci.cloud-config({ packages: ["nginx"] })
+  α: doc str.starts-with?("#cloud-config")                     # the required first line
+  β: doc str.contains?("nginx")
+  RESULT: (α ∧ β) then(:PASS, :FAIL)
+}

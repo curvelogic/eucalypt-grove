@@ -1,0 +1,66 @@
+{ doc: "cloud-init `#cloud-config` constructors and a fragment-combining
+assembler, written in eucalypt.
+
+Unlike the Terraform corpus, a cloud-config has no cross-references to
+thread - it is a flat instance-bootstrap document.  So eucalypt earns its
+keep a different way: by *composing* config fragments (a base, plus a
+Docker role, plus an ops-users role) with the list-valued keys
+concatenated rather than clobbered; by templating `write_files` content
+from values; and by fanning users and files out of ordinary data.
+
+Render a config block to a `#cloud-config` document with `eu -x text`:
+
+    eu -x text examples/web-server.eu > user-data.yaml
+
+  - cloud-config  : a config block -> the #cloud-config text
+  - write-file    : a write_files entry
+  - user          : a users entry
+  - combine       : merge fragments, concatenating the list-valued keys"
+
+  requires: ">=0.8" }
+
+# The cloud-config keys whose values are lists - concatenated, not
+# clobbered, when fragments are combined.
+` :internal
+list-keys: [:packages, :write_files, :runcmd, :bootcmd, :users, :groups, :ssh_authorized_keys]
+
+` :internal
+snd-nonempty?([k, v]): (v count) > 0
+
+# Rendering -----------------------------------------------------------
+
+` { doc: "`cloud-config(body)` - render a config block to a `#cloud-config`
+document (the text cloud-init expects as instance user-data).  Pair with
+`eu -x text`."
+    type: "{{..}} -> string" }
+cloud-config(body): { yaml: body render-as(:yaml) }.(c"#cloud-config\n{yaml}")
+
+# Entries -------------------------------------------------------------
+
+` { doc: "`write-file(at, body, opts)` - a `write_files` entry writing
+`body` to path `at`.  `opts` carries `permissions` (e.g. `0644`), `owner`,
+`encoding`, `append`, `defer`, ..."
+    type: "string -> string -> {{..}} -> {{..}}" }
+write-file(at, body, opts): { path: at, content: body } << opts
+
+` { doc: "`user(login, opts)` - a `users` entry for `login`.  `opts`
+carries `sudo`, `groups`, `shell`, `ssh_authorized_keys`, `lock_passwd`,
+..."
+    type: "string -> {{..}} -> {{..}}" }
+user(login, opts): { name: login } << opts
+
+# Composition ---------------------------------------------------------
+
+` { doc: "`combine(fragments)` - merge a list of cloud-config fragments
+into one.  Scalar keys take the last fragment's value (a deep merge); the
+list-valued keys (`packages`, `write_files`, `runcmd`, `users`, ...) are
+*concatenated*, so a base config and several role fragments compose without
+clobbering one another."
+    type: "[{{..}}] -> {{..}}" }
+combine(fragments): {
+  scalars: foldl(deep-merge, {}, fragments)
+  gather(k): fragments mapcat(lookup-or(k, []))
+  with-key(k): [k, gather(k)]
+  gathered: list-keys map(with-key) filter(snd-nonempty?) block
+  result: scalars << gathered
+}.result

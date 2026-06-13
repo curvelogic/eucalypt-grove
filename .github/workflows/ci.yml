@@ -32,12 +32,12 @@ jobs:
             eu test "$tests" || failed=1
           done
           exit $failed
-      - name: Type-check terraform
+      - name: Type-check
         run: |
           set -uo pipefail
           shopt -s nullglob
           failed=0
-          for f in terraform/*.eu terraform/examples/*.eu; do
+          for f in terraform/*.eu terraform/examples/*.eu cloud-init/*.eu cloud-init/examples/*.eu; do
             echo "== check $f =="
             eu check --strict "$f" || failed=1
           done
