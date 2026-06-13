@@ -2,7 +2,7 @@
 # Cloudflare DNS (cloudflare.eu) and WAF (cloudflare-waf.eu) modules.
 #
 # Run with: eu test tests.eu
-{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu"] }
+{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu", "gh=github.eu"] }
 
 # ---- Core: references, handles, document assembly -------------------
 
@@ -182,5 +182,43 @@ test-workers-route: {
   α: r.body.zone_id = "${{data.cloudflare_zone.main.id}}"
   β: r.body.pattern = "example.com/api/*"
   γ: r.body.script = "${{cloudflare_workers_script.api.script_name}}"
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
+
+# ---- GitHub: repository, cross-resource wiring, secret --------------
+
+` { target: :test-github-repo }
+test-github-repo: {
+  r: gh.repository("app"){ name: "app", visibility: :public }
+  α: r.type = "github_repository"
+  β: r.body.visibility = :public     # opts overrides the :private default
+  γ: r.body.auto_init = true          # default is present
+  δ: r.body.name = "app"
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+` { target: :test-github-wiring }
+test-github-wiring: {
+  r: gh.repository("app"){ name: "app" }
+  t: gh.team("devs"){ name: "developers" }
+  bp: gh.branch-protection("m", r, "main"){ enforce_admins: true }
+  acc: gh.team-repository("a", t, r, :push)
+  # cross-resource handle wiring: repo node id, team id, repo name
+  α: bp.body.repository_id = "${{github_repository.app.node_id}}"
+  β: bp.body.pattern = "main"
+  γ: acc.body.team_id = "${{github_team.devs.id}}"
+  δ: acc.body.repository = "${{github_repository.app.name}}"
+  ε: acc.body.permission = :push
+  RESULT: (α ∧ β ∧ γ ∧ δ ∧ ε) then(:PASS, :FAIL)
+}
+
+` { target: :test-github-secret }
+test-github-secret: {
+  r: gh.repository("app"){ name: "app" }
+  s: gh.actions-secret("tok", r, "DEPLOY_TOKEN", "${{var.t}}")
+  body: document[r, s].resource.github_actions_secret.tok
+  α: body.repository = "${{github_repository.app.name}}"
+  β: body.secret_name = "DEPLOY_TOKEN"
+  γ: body.plaintext_value = "${{var.t}}"
   RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
 }
