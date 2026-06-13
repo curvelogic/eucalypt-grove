@@ -223,7 +223,7 @@ test-github-secret: {
   RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
 }
 
-# ---- AWS: VPC-stack wiring, AZ index, SG nested blocks -------------
+# ---- AWS: VPC wiring, AZ index, SG blocks, NAT egress, SG refs -----
 
 ` { target: :test-aws-wiring }
 test-aws-wiring: {
@@ -268,4 +268,33 @@ test-aws-vpc-sg: {
   γ: sg.body.vpc_id = "${{aws_vpc.main.id}}"
   δ: (sg.body.ingress map(.from_port)) = [80, 443]   # both rules survive
   RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+` { target: :test-aws-nat }
+test-aws-nat: {
+  v: aws.vpc("main"){ cidr_block: "10.0.0.0/16" }
+  pub: aws.subnet("public-0", v){ cidr_block: "10.0.0.0/24" }
+  e: aws.eip("nat-0"){}
+  nat: aws.nat-gateway("nat-0", e, pub){}
+  rt: aws.route-table("private-0", v){}
+  r: aws.route("private-nat-0", rt, "0.0.0.0/0", { nat_gateway_id: nat.id })
+  α: e.body.domain = "vpc"                            # eip default
+  β: nat.body.allocation_id = "${{aws_eip.nat-0.id}}"   # NAT consumes the EIP
+  γ: nat.body.subnet_id = "${{aws_subnet.public-0.id}}" # placed in a public subnet
+  δ: r.body.nat_gateway_id = "${{aws_nat_gateway.nat-0.id}}"  # private default route
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+` { target: :test-aws-sg-ref }
+test-aws-sg-ref: {
+  v: aws.vpc("main"){ cidr_block: "10.0.0.0/16" }
+  web: aws.security-group("web", v){
+    ingress: [{ from_port: 443, to_port: 443, protocol: "tcp", cidr_blocks: ["0.0.0.0/0"] }]
+  }
+  app: aws.security-group("app", v){
+    ingress: [{ from_port: 8080, to_port: 8080, protocol: "tcp", security_groups: [web.id] }]
+  }
+  # a security group wired to another by handle, not a literal id
+  α: (app.body.ingress head).security_groups = ["${{aws_security_group.web.id}}"]
+  RESULT: α then(:PASS, :FAIL)
 }
