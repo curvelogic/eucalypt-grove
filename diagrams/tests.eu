@@ -1,0 +1,42 @@
+# tests.eu — invariants for the graph DSL and its DOT / Mermaid renderers.
+#
+# Run with: eu test tests.eu
+{ import: "g=graph.eu" }
+
+# ---- Model ---------------------------------------------------------
+
+` { target: :test-node-edge }
+test-node-edge: {
+  n: g.node("web", { label: "Web", shape: "box" })
+  e: g.edge("web", "db", { label: "queries" })
+  α: n = { id: "web"  label: "Web"  shape: "box" }
+  β: e = { from: "web"  to: "db"  label: "queries" }
+  RESULT: (α ∧ β) then(:PASS, :FAIL)
+}
+
+# ---- DOT renderer (exact output) -----------------------------------
+
+` { target: :test-dot }
+test-dot: {
+  d: g.to-dot({ rankdir: "LR", nodes: [g.node("a", { label: "A" })], edges: [g.edge("a", "b", {})] })
+  expected: c"digraph \{\n  rankdir=\"LR\";\n  \"a\" [label=\"A\"];\n  \"a\" -> \"b\" [];\n\}\n"
+  RESULT: (d = expected) then(:PASS, :FAIL)
+}
+
+# ---- Mermaid renderer (exact output) -------------------------------
+
+` { target: :test-mermaid }
+test-mermaid: {
+  m: g.to-mermaid({ rankdir: "TD", nodes: [g.node("a", { label: "A" })], edges: [g.edge("a", "b", { label: "x" })] })
+  expected: c"flowchart TD\n  a[\"A\"]\n  a -->|x| b\n"
+  RESULT: (m = expected) then(:PASS, :FAIL)
+}
+
+# ---- Defaults: TB direction, unlabelled edge is a plain arrow ------
+
+` { target: :test-mermaid-defaults }
+test-mermaid-defaults: {
+  m: g.to-mermaid({ nodes: [], edges: [g.edge("a", "b", {})] })
+  expected: c"flowchart TB\n  a --> b\n"
+  RESULT: (m = expected) then(:PASS, :FAIL)
+}

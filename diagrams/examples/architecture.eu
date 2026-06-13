@@ -1,0 +1,61 @@
+{ doc: "A service architecture diagram, rendered to both Graphviz DOT and
+Mermaid from one model.
+
+The node ids are bound once at the top and referenced from the edges, so a
+mistyped endpoint is an unresolved eucalypt variable - not an edge that
+quietly points at nothing.  A reusable `store` style is merged into the
+stateful nodes.  The same `arch` model produces DOT (the default target)
+and Mermaid (`-t mermaid`), so the picture and its Markdown version can't
+drift.
+
+Render (from this directory):
+
+    eu -x text examples/architecture.eu            > arch.dot   # then: dot -Tsvg
+    eu -x text -t mermaid examples/architecture.eu > arch.mmd"
+
+  import: ["g=../graph.eu"] }
+
+# ---- Node ids, bound once (referenced below) -----------------------
+
+lb: "lb"
+web: "web"
+api: "api"
+db: "db"
+cache: "cache"
+queue: "queue"
+worker: "worker"
+
+# A reusable style for the stateful stores.
+store: { shape: "cylinder", style: "filled", fillcolor: "lightblue" }
+
+# ---- The model -----------------------------------------------------
+
+arch: {
+  rankdir: "LR"
+  nodes: [
+    g.node(lb, { label: "Load Balancer", shape: "box" }),
+    g.node(web, { label: "Web", shape: "box" }),
+    g.node(api, { label: "API", shape: "box" }),
+    g.node(db, { label: "PostgreSQL" } << store),
+    g.node(cache, { label: "Redis" } << store),
+    g.node(queue, { label: "Queue" } << store),
+    g.node(worker, { label: "Worker", shape: "box" }),
+  ]
+  edges: [
+    g.edge(lb, web, { label: "https" }),
+    g.edge(web, api, { label: "rpc" }),
+    g.edge(api, db, {}),
+    g.edge(api, cache, { label: "cache" }),
+    g.edge(api, queue, { label: "enqueue" }),
+    g.edge(queue, worker, { label: "consume" }),
+    g.edge(worker, db, {}),
+  ]
+}
+
+# ---- One model, two outputs ----------------------------------------
+
+` :main
+main: g.to-dot(arch)
+
+` :mermaid
+mermaid: g.to-mermaid(arch)

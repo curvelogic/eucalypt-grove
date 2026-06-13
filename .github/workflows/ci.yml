@@ -37,7 +37,7 @@ jobs:
           set -uo pipefail
           shopt -s nullglob
           failed=0
-          for f in terraform/*.eu terraform/examples/*.eu cloud-init/*.eu cloud-init/examples/*.eu k8s/*.eu k8s/examples/*.eu tailscale/*.eu tailscale/examples/*.eu; do
+          for f in terraform/*.eu terraform/examples/*.eu cloud-init/*.eu cloud-init/examples/*.eu k8s/*.eu k8s/examples/*.eu tailscale/*.eu tailscale/examples/*.eu diagrams/*.eu diagrams/examples/*.eu; do
             echo "== check $f =="
             eu check --strict "$f" || failed=1
           done
