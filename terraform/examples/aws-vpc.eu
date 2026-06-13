@@ -115,7 +115,7 @@ app-sg: aws.security-group("app", vpc){
 # ---- Document ------------------------------------------------------
 
 all-nodes: concat[
-  [vpc, igw, public-rt, internet-route, web-sg, app-sg],
+  [vpc, azs, igw, public-rt, internet-route, web-sg, app-sg],
   public-subnets,
   associations,
   private-subnets,
