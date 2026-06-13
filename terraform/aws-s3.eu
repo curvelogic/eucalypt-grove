@@ -1,0 +1,113 @@
+{ doc: "AWS S3 constructors for the Terraform-JSON core (`tf.eu`),
+targeting the AWS provider v6 (`hashicorp/aws`).
+
+The modern S3 provider splits one logical bucket across many resources:
+the `aws_s3_bucket` itself plus separate `_versioning`,
+`_server_side_encryption_configuration`, `_public_access_block`,
+`_lifecycle_configuration` and `_policy` resources.  In HCL each one
+repeats `bucket = aws_s3_bucket.x.id`; here you pass the bucket *handle*
+once and every config constructor wires that id and reuses the bucket's
+local name, so a bucket and its settings stay a single unit.  Policy
+documents are authored as ordinary eucalypt data and JSON-encoded with
+`render-as` at the boundary.
+
+  - bucket               : an aws_s3_bucket
+  - versioning           : aws_s3_bucket_versioning
+  - encryption           : aws_s3_bucket_server_side_encryption_configuration
+  - public-access-block  : aws_s3_bucket_public_access_block (locked by default)
+  - lifecycle            : aws_s3_bucket_lifecycle_configuration
+  - bucket-policy        : aws_s3_bucket_policy (document JSON-encoded)
+  - private-bucket       : bucket + versioning + encryption + access block,
+                           hardened in one call
+
+Credentials come from the standard AWS environment, so no secrets appear
+in the generated JSON."
+
+  requires: ">=0.8"
+  import: "tf=tf.eu"
+
+  types: {
+    # S3 bucket versioning state - the exact strings the provider expects,
+    # expressed as eucalypt symbols (`:Enabled` renders to `\"Enabled\"`).
+    VersioningStatus: ":Enabled | :Suspended | :Disabled"
+  } }
+
+# Bucket --------------------------------------------------------------
+
+` { doc: "`bucket(local, opts)` - an `aws_s3_bucket`.  `opts` carries
+`bucket` (the globally-unique name), `tags`, `force_destroy`, ...  The
+handle's `.id` wires the per-bucket config resources below, which reuse
+this `local` as their own Terraform name."
+    type: "string -> {{..}} -> Node" }
+bucket(local, opts): tf.resource("aws_s3_bucket", local) @ {} << opts
+
+# Configuration (each wired to a bucket handle) -----------------------
+
+` { doc: "`versioning(bkt, state)` - an `aws_s3_bucket_versioning` for
+`bkt` (a bucket handle), reusing its name.  `state` is a
+`VersioningStatus` symbol (`:Enabled` / `:Suspended` / `:Disabled`)."
+    type: "Node -> VersioningStatus -> Node" }
+versioning(bkt, state): tf.resource("aws_s3_bucket_versioning", bkt.name) @ {
+  bucket: bkt.id
+  versioning_configuration: { status: state }
+}
+
+` { doc: "`encryption(bkt, algo)` - an
+`aws_s3_bucket_server_side_encryption_configuration` for `bkt`, setting
+`algo` (e.g. `AES256` or `aws:kms`) as the default SSE algorithm."
+    type: "Node -> string -> Node" }
+encryption(bkt, algo): tf.resource("aws_s3_bucket_server_side_encryption_configuration", bkt.name) @ {
+  bucket: bkt.id
+  rule: { apply_server_side_encryption_by_default: { sse_algorithm: algo } }
+}
+
+` { doc: "`public-access-block(bkt, opts)` - an
+`aws_s3_bucket_public_access_block` for `bkt`.  All four flags default to
+`true` (a fully private bucket); override individual flags via `opts`."
+    type: "Node -> {{..}} -> Node" }
+public-access-block(bkt, opts): tf.resource("aws_s3_bucket_public_access_block", bkt.name) @ {
+  bucket: bkt.id
+  block_public_acls: true
+  block_public_policy: true
+  ignore_public_acls: true
+  restrict_public_buckets: true
+} << opts
+
+` { doc: "`lifecycle(bkt, rules)` - an
+`aws_s3_bucket_lifecycle_configuration` for `bkt`.  `rules` is the list of
+rule blocks, each with an `id`, a `status` and actions such as
+`expiration`, `transition` or `noncurrent_version_expiration`."
+    type: "Node -> [{{..}}] -> Node" }
+lifecycle(bkt, rules): tf.resource("aws_s3_bucket_lifecycle_configuration", bkt.name) @ {
+  bucket: bkt.id
+  rule: rules
+}
+
+` { doc: "`bucket-policy(bkt, doc)` - an `aws_s3_bucket_policy` attaching
+`doc` (a policy-document block) to `bkt`.  The document is JSON-encoded to
+the string the provider expects, so policies are authored as ordinary
+eucalypt data.  Exotic condition keys (e.g. `aws:SecureTransport`) go
+through a `block` of `sym`-keyed pairs."
+    type: "Node -> {{..}} -> Node" }
+bucket-policy(bkt, doc): tf.resource("aws_s3_bucket_policy", bkt.name) @ {
+  bucket: bkt.id
+  policy: doc render-as(:json)
+}
+
+# Convenience ---------------------------------------------------------
+
+` { doc: "`private-bucket(local, opts)` - a hardened bucket in one call:
+an `aws_s3_bucket` plus `:Enabled` versioning, AES256 encryption and a
+locked public-access block, all wired by handle.  Returns a block with
+`.handle` (the bucket) and `.nodes` (the four resources to splice into a
+`document`)."
+    type: "string -> {{..}} -> {{handle: Node, nodes: [Node]}}" }
+private-bucket(local, opts): {
+  handle: bucket(local, opts)
+  nodes: [
+    handle,
+    versioning(handle, :Enabled),
+    encryption(handle, "AES256"),
+    public-access-block(handle, {}),
+  ]
+}

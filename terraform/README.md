@@ -54,6 +54,7 @@ waf.all-of[
 | `cloudflare-workers.eu` | Cloudflare Workers dev platform — KV / R2 / D1 storage, a `cloudflare_workers_script` with typed `bindings` (KV / R2 / D1 / plain-text / secret / service), and `cloudflare_workers_route`. Bindings thread the storage handles' apply-time ids. |
 | `github.eu` | GitHub (provider **v6**, `integrations/github`) — repositories, branch protection (by repo node id), teams + repository access, collaborators, and Actions secrets. The first non-Cloudflare provider — same `tf.eu` core, confirming it is genuinely provider-agnostic. |
 | `aws.eu` | AWS (provider **v6**, `hashicorp/aws`) — the VPC networking stack: VPC, public + private subnets, internet gateway, NAT gateways with Elastic IPs, route tables / routes, associations, and security groups with `ingress` / `egress` (including SG-to-SG references). Exercises the handle pattern at scale, plus availability-zone fan-out and generation-time CIDRs — all on the same unchanged `tf.eu` core. |
+| `aws-s3.eu` | AWS S3 (provider **v6**) — buckets plus the modern split-out config resources (`_versioning`, `_server_side_encryption_configuration`, `_public_access_block`, `_lifecycle_configuration`, `_policy`). One bucket handle wires every config resource — in HCL each repeats `bucket = aws_s3_bucket.x.id` — and policy documents are authored as eucalypt data, JSON-encoded with `render-as` at the boundary. `private-bucket` hardens a bucket in one call. |
 
 ## Running
 
@@ -67,6 +68,7 @@ eu -j examples/cloudflare-waf.eu > waf.tf.json
 eu -j examples/cloudflare-workers.eu > workers.tf.json
 eu -j examples/github.eu > github.tf.json
 eu -j examples/aws-vpc.eu > vpc.tf.json
+eu -j examples/aws-s3.eu > s3.tf.json
 terraform init && terraform validate           # offline; no credentials needed
 ```
 
@@ -96,6 +98,12 @@ at apply time; no secrets appear in the generated JSON.
   app tier wired to the web SG by handle). Every CIDR and AZ is computed at
   generation time and the whole per-AZ fan-out is an ordinary `map`; it
   renders to 30 resources.
+- `examples/aws-s3.eu` — two buckets: a `logs` bucket with versioning,
+  encryption, a locked public-access block and lifecycle rules spelt out
+  as individual resources, and an `assets` bucket hardened in one
+  `private-bucket` call, plus a TLS-only bucket policy (the
+  `aws:SecureTransport` condition key built with `block` + `sym`, the
+  document JSON-encoded). 10 resources.
 
 ## Types
 
@@ -103,7 +111,7 @@ The modules are type-annotated and checked with `eu check --strict`
 (eu 0.8). Prose shape descriptions are now checked types: `Node` and
 `Document` in `tf.eu`; `Expr` and `Rule` in the WAF module. Enum-like
 fields are **symbol unions** — `Action` and `Phase` (WAF), `BindingType`
-(Workers), and `Permission` (GitHub). Symbols are Eucalypt's enum idiom, and they
+(Workers), `Permission` (GitHub), and `VersioningStatus` (S3). Symbols are Eucalypt's enum idiom, and they
 render to the strings Terraform expects at the JSON boundary
 (`:block` → `"block"`), so the source stays idiomatic and a typo is caught
 before `terraform` ever sees it:
@@ -122,22 +130,26 @@ Not every domain has enums: `aws.eu` networking is free-form CIDRs and
 ports, so its safety comes from the `Node` handle types (a mistyped
 cross-reference is an error) and from required opts fields — `vpc` and
 `subnet` annotate their options as `{{cidr_block: string, ..}}`, so a
-subnet with no CIDR fails `check`.
+subnet with no CIDR fails `check`. `aws-s3.eu` leans on the same handles,
+and on `render-as(:json)` to turn a policy *document* into the string the
+provider wants — so a bucket policy is ordinary eucalypt data, checked
+like any other value, not an opaque blob.
 
 ## Roadmap
 
 **Next:**
 
-- More AWS — S3, EC2, EKS / Fargate, then IAM and RDS. (`aws-vpc.eu` now
-  covers both public and private subnet tiers.)
+- More AWS — EC2, EKS / Fargate, then IAM and RDS. (`aws-vpc.eu` covers
+  public + private subnets; `aws-s3.eu` covers buckets and their config
+  resources.)
 - More Cloudflare — Zero Trust / Access, load balancing, account / ops.
 
 With Cloudflare, GitHub and AWS all sharing one unchanged `tf.eu` core,
 the provider-agnostic claim holds in practice — adding a provider is
-mostly constructor data entry. `aws.eu` (VPC networking) is the latest:
-the handle pattern at scale, with a per-AZ public/private fan-out —
-subnets, NAT gateways, route tables and associations — done as an ordinary
-`map`.
+mostly constructor data entry. `aws-s3.eu` is the latest: it leans on the
+same handle pattern to wire S3's many split-out config resources to a
+single bucket, and on `render-as(:json)` to author policy documents as
+data rather than opaque strings.
 
 **Possible improvements** (raised, not scheduled):
 
