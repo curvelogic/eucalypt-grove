@@ -1,0 +1,38 @@
+# tests.eu — invariants for the Tailscale ACL constructors.
+#
+# Run with: eu test tests.eu
+{ import: "ts=tailscale.eu" }
+
+# ---- Selectors and destinations ------------------------------------
+
+` { target: :test-selectors }
+test-selectors: {
+  α: ts.group("eng") = "group:eng"
+  β: ts.tag("server") = "tag:server"
+  γ: ts.to("tag:server", "22,443") = "tag:server:22,443"
+  δ: ts.to("tag:server", "*") = "tag:server:*"
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+# ---- Rules ---------------------------------------------------------
+
+` { target: :test-rules }
+test-rules: {
+  a: ts.allow([ts.group("eng")], [ts.to(ts.tag("server"), "22")])
+  s: ts.ssh-accept([ts.group("ops")], [ts.tag("server")], ["root"])
+  α: a = { action: "accept"  src: ["group:eng"]  dst: ["tag:server:22"] }
+  β: s.action = "accept"
+  γ: s.users = ["root"]
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
+
+# ---- Key prefixing for groups / tagOwners --------------------------
+
+` { target: :test-with-prefix }
+test-with-prefix: {
+  g: ts.with-prefix("group:", { eng: ["a@x"], ops: ["b@x"] })
+  t: ts.with-prefix("tag:", { server: [ts.group("ops")] })
+  α: g = { 'group:eng': ["a@x"]  'group:ops': ["b@x"] }   # names keyed by group:
+  β: t.'tag:server' = ["group:ops"]                        # the tag owner is a group selector
+  RESULT: (α ∧ β) then(:PASS, :FAIL)
+}
