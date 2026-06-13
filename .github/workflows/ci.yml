@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       EU_TAG: "0.8.1"
-      EU_SHA256: "672258a362df41b85a0d7b44766a997df32f4f0789da96f6d5effddf125b3f82"
+      EU_SHA256: "dde90230ef0cf6cb1c288e4e1a9455edc4a058cfb0bbc8d7396c35c6204a650d"
     steps:
       - uses: actions/checkout@v4
       - name: Install eucalypt
