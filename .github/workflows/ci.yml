@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       EU_TAG: "0.8.1"
-      EU_SHA256: "dde90230ef0cf6cb1c288e4e1a9455edc4a058cfb0bbc8d7396c35c6204a650d"
+      EU_SHA256: "6c88770f479353d194541bb3bc5a6d1f7c4a13b7a1a736d4f31b72131e346bbb"
     steps:
       - uses: actions/checkout@v4
       - name: Install eucalypt
@@ -37,7 +37,7 @@ jobs:
           set -uo pipefail
           shopt -s nullglob
           failed=0
-          for f in terraform/*.eu terraform/examples/*.eu cloud-init/*.eu cloud-init/examples/*.eu; do
+          for f in terraform/*.eu terraform/examples/*.eu cloud-init/*.eu cloud-init/examples/*.eu k8s/*.eu k8s/examples/*.eu tailscale/*.eu tailscale/examples/*.eu; do
             echo "== check $f =="
             eu check --strict "$f" || failed=1
           done
