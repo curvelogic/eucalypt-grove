@@ -1,0 +1,81 @@
+{ doc: "A small library of reusable cloud-init *role* fragments.
+
+Each role is a partial `#cloud-config` describing one capability - a base
+package set, an ops user, Docker, an nginx site.  `cloud-init.combine`
+stacks any selection of them into a host, concatenating the list-valued
+keys, so a machine is just the roles it plays.  Parameterised roles
+(`ops-user`, `nginx`) template their content from arguments.
+
+  - base               : keep packages current; common utilities
+  - ops-user(login,key): an admin user with passwordless sudo and an SSH key
+  - docker             : install and enable the Docker engine
+  - node-exporter      : the Prometheus node_exporter (from the distro)
+  - nginx(domain,root) : nginx plus a server block templated for `domain`"
+
+  requires: ">=0.8"
+  import: "ci=cloud-init.eu" }
+
+# Base ----------------------------------------------------------------
+
+` "`base` - refresh the package index and install common utilities."
+base: {
+  package_update: true
+  package_upgrade: true
+  packages: ["curl", "ca-certificates", "gnupg"]
+}
+
+# Users ---------------------------------------------------------------
+
+` { doc: "`ops-user(login, key)` - an administrator `login` with
+passwordless sudo, no password login, and SSH key `key`."
+    type: "string -> string -> {{..}}" }
+ops-user(login, key): {
+  users: [
+    ci.user(login, {
+      sudo: "ALL=(ALL) NOPASSWD:ALL"
+      groups: ["sudo"]
+      lock_passwd: true
+      ssh_authorized_keys: [key]
+    }),
+  ]
+}
+
+# Services ------------------------------------------------------------
+
+` "`docker` - install the Docker engine and enable it at boot."
+docker: {
+  packages: ["docker.io"]
+  runcmd: [["systemctl", "enable", "--now", "docker"]]
+}
+
+` "`node-exporter` - the Prometheus node_exporter, from the distro package."
+node-exporter: {
+  packages: ["prometheus-node-exporter"]
+  runcmd: [["systemctl", "enable", "--now", "prometheus-node-exporter"]]
+}
+
+# Web -----------------------------------------------------------------
+
+` { doc: "`nginx(domain, webroot)` - install nginx and write a server block
+for `domain` rooted at `webroot`.  The config is templated from the
+arguments (escaped braces, interpolated values), so the role is reused per
+host with only its domain and root changing."
+    type: "string -> string -> {{..}}" }
+nginx(domain, webroot): {
+  site: c"server \{
+  listen 80 default_server;
+  server_name {domain};
+  root {webroot};
+  location / \{ try_files $uri $uri/ =404; \}
+\}
+"
+  fragment: {
+    packages: ["nginx"]
+    write_files: [ci.write-file("/etc/nginx/sites-available/default", site, { permissions: "0644" })]
+    runcmd: [
+      ["mkdir", "-p", webroot],
+      ["systemctl", "enable", "--now", "nginx"],
+      ["systemctl", "reload", "nginx"],
+    ]
+  }
+}.fragment

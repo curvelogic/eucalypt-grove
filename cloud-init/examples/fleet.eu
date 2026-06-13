@@ -1,0 +1,40 @@
+{ doc: "A fleet of web hosts, each expanded into its own `#cloud-config`
+from one compact model.
+
+This is where composition, templating and fan-out meet: a list of hosts,
+each turned into a full cloud-config by `combine`-ing role fragments
+(`base` + the ops user + an `nginx` role templated for that host's domain),
+the whole fleet produced by an ordinary `map`.  Add a row to `hosts` and a
+fully-formed user-data document appears.
+
+Render (from this directory) to a manifest of hostname -> user-data:
+
+    eu examples/fleet.eu > fleet.yaml
+
+(each value is one host's `#cloud-config`, ready to split out and attach as
+that instance's user-data)."
+
+  import: ["ci=../cloud-init.eu", "roles=../roles.eu"] }
+
+ops-key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyForDocsOnly ops@admin"
+
+# The compact model: one row per host.
+hosts: [
+  { name: "web-0", domain: "a.example.com" },
+  { name: "web-1", domain: "b.example.com" },
+  { name: "web-2", domain: "c.example.com" },
+]
+
+# Each host = the base role, its hostname, the ops user, and an nginx role
+# templated for its own domain and webroot.
+host-config({name, domain}): ci.combine([
+  roles.base,
+  { hostname: name },
+  roles.ops-user("ops", ops-key),
+  roles.nginx(domain, "/var/www/{name}"),
+])
+
+to-entry(h): [sym(h.name), ci.cloud-config(host-config(h))]
+
+` :main
+main: hosts map(to-entry) block

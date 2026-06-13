@@ -1,7 +1,7 @@
 # tests.eu — invariants for the cloud-init cloud-config helpers.
 #
 # Run with: eu test tests.eu
-{ import: "ci=cloud-init.eu" }
+{ import: ["ci=cloud-init.eu", "roles=roles.eu"] }
 
 # ---- Entry helpers -------------------------------------------------
 
@@ -38,4 +38,24 @@ test-render: {
   α: doc str.starts-with?("#cloud-config")                     # the required first line
   β: doc str.contains?("nginx")
   RESULT: (α ∧ β) then(:PASS, :FAIL)
+}
+
+# ---- Role library --------------------------------------------------
+
+` { target: :test-ops-user }
+test-ops-user: {
+  u: (roles.ops-user("admin", "ssh-ed25519 KEY").users) head
+  α: u.name = "admin"
+  β: u.sudo = "ALL=(ALL) NOPASSWD:ALL"
+  γ: (u.ssh_authorized_keys head) = "ssh-ed25519 KEY"
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
+
+` { target: :test-roles-compose }
+test-roles-compose: {
+  c: ci.combine([roles.base, roles.docker, roles.nginx("x.example.com", "/var/www/x")])
+  α: c.packages = ["curl", "ca-certificates", "gnupg", "docker.io", "nginx"]   # base + docker + nginx
+  β: (c.write_files head).content str.contains?("server_name x.example.com")    # nginx role templated the domain
+  γ: c.package_update = true                                                      # a base scalar survives
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
 }

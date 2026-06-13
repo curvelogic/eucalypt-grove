@@ -36,6 +36,7 @@ config block.
 | File | |
 |------|---|
 | `cloud-init.eu` | `cloud-config` (render a config block to the `#cloud-config` text), `write-file` / `user` entry helpers, and `combine` — the fragment merge that *concatenates* the list-valued keys (`packages`, `runcmd`, `users`, `write_files`, ...) while deep-merging the rest. |
+| `roles.eu` | A library of reusable role fragments — `base`, `ops-user(login, key)`, `docker`, `node-exporter`, `nginx(domain, webroot)` — each a partial `#cloud-config` that `combine` stacks into a host. Parameterised roles template their content from arguments. |
 
 ## Running
 
@@ -46,6 +47,7 @@ eu test tests.eu                                     # run the invariants
 eu check --strict *.eu examples/*.eu                 # type-check
 eu -x text examples/web-server.eu > web.user-data    # render a config
 eu -x text examples/composed.eu  > host.user-data
+eu examples/fleet.eu             > fleet.yaml        # fan out a host->user-data manifest
 ```
 
 The output is a `#cloud-config` document, ready to pass as instance
@@ -61,6 +63,10 @@ libvirt / multipass cloud-init seed.
 - `examples/composed.eu` — one host built by `combine`-ing three role
   fragments (base + Docker + monitoring). The list-valued keys concatenate,
   so the roles compose cleanly; a host is just the list of roles it plays.
+- `examples/fleet.eu` — composition, templating and fan-out together: a
+  list of hosts, each turned into its own `#cloud-config` by combining
+  `roles` (with `nginx` templated for that host's domain), the whole fleet
+  produced by an ordinary `map`. Add a row and a user-data document appears.
 
 ## Why no handles?
 
