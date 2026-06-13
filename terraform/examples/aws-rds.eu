@@ -1,0 +1,77 @@
+{ doc: "An AWS RDS PostgreSQL database generated as Terraform JSON
+(provider v6, `hashicorp/aws`), composed onto a VPC from `aws.eu`.
+
+The instance sits in a DB subnet group built from a private subnet per
+availability zone, behind a security group that only admits Postgres from
+inside the VPC.  Its master password is left to RDS to generate and store
+in Secrets Manager (`manage_master_user_password`), so - as everywhere in
+this corpus - no secret appears in the generated JSON.  Subnet group,
+parameter group and security group are all threaded into the instance by
+handle.
+
+Render (from the `terraform/` directory):
+
+    eu -j examples/aws-rds.eu > rds.tf.json
+    terraform init && terraform validate
+
+Credentials come from the standard AWS environment; nothing sensitive
+appears in the JSON."
+
+  import: ["tf=../tf.eu", "aws=../aws.eu", "rds=../aws-rds.eu"] }
+
+region: "eu-west-1"
+
+# ---- Network (from aws.eu) -----------------------------------------
+
+azs-wanted: [0, 1]
+azs: aws.availability-zones("available")
+vpc: aws.vpc("main"){ cidr_block: "10.0.0.0/16", tags: { Name: "main" } }
+
+# A private subnet per AZ - RDS needs at least two, in different AZs.
+db-subnet(i): aws.subnet("db-{i}", vpc){
+  cidr_block: "10.0.{i}.0/24"
+  availability_zone: azs.attr("names[{i}]")
+  tags: { Name: "db-{i}" }
+}
+db-subnets: azs-wanted map(db-subnet)
+
+db-sg: aws.security-group("db", vpc){
+  name: "db"
+  description: "Postgres from inside the VPC only"
+  ingress: [
+    { from_port: 5432, to_port: 5432, protocol: "tcp", cidr_blocks: ["10.0.0.0/16"], description: "postgres" },
+  ]
+  egress: [
+    { from_port: 0, to_port: 0, protocol: "-1", cidr_blocks: ["0.0.0.0/0"], description: "all outbound" },
+  ]
+}
+
+# ---- Database (from aws-rds.eu) ------------------------------------
+
+db-group: rds.subnet-group("main", db-subnets){}
+
+pg-params: rds.parameter-group("pg16", "postgres16"){
+  parameter: [{ name: "log_min_duration_statement", value: "500" }]
+}
+
+db: rds.instance("app", db-group){
+  engine: "postgres"
+  engine_version: "16.3"
+  instance_class: "db.t3.micro"
+  allocated_storage: 20
+  db_name: "app"
+  username: "appadmin"
+  multi_az: true
+  vpc_security_group_ids: [db-sg.id]
+  parameter_group_name: pg-params.attr(:name)
+}
+
+# ---- Document ------------------------------------------------------
+
+all-nodes: concat[
+  [vpc, azs, db-sg, db-group, pg-params, db],
+  db-subnets,
+]
+
+` :main
+main: tf.document(aws.provider-config(region, "~> 6") ‖ all-nodes)

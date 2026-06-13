@@ -1,0 +1,78 @@
+{ doc: "AWS CloudFront (CDN) constructors for the Terraform-JSON core
+(`tf.eu`), targeting the AWS provider v6 (`hashicorp/aws`).
+
+The headline case is a distribution in front of a private S3 bucket
+(`aws-s3.eu`), reached through an Origin Access Control: the bucket stays
+private and CloudFront signs its requests.  The origin's domain name and
+the OAC id are threaded by handle, and an S3 bucket policy (built with
+`aws-s3.eu`'s `bucket-policy`) admits exactly this distribution by ARN -
+so the bucket / OAC / distribution triangle is one checked model.
+
+A CloudFront distribution is a deeply nested resource; the `s3-origin` and
+`cache-behavior` helpers build its `origin` and `default_cache_behavior`
+blocks so the call site stays readable.
+
+  - origin-access-control : an aws_cloudfront_origin_access_control (S3, SigV4)
+  - s3-origin             : an origin block for an S3 bucket via OAC
+  - cache-behavior        : a default-cache-behavior block (managed policy)
+  - distribution          : an aws_cloudfront_distribution
+
+Credentials for the provider come from the standard AWS environment."
+
+  requires: ">=0.8"
+  import: "tf=tf.eu" }
+
+# AWS-managed `CachingOptimized` cache policy - a well-known constant id.
+caching-optimized: "658327ea-f89d-4fab-a63d-7e88639e58f6"
+
+# Origin access -------------------------------------------------------
+
+` { doc: "`origin-access-control(local, opts)` - an
+`aws_cloudfront_origin_access_control` for an S3 origin, signing every
+request with SigV4.  The handle's `.id` wires an `s3-origin`."
+    type: "string -> {{..}} -> Node" }
+origin-access-control(local, opts): tf.resource("aws_cloudfront_origin_access_control", local) @ {
+  name: local
+  origin_access_control_origin_type: "s3"
+  signing_behavior: "always"
+  signing_protocol: "sigv4"
+} << opts
+
+# Block builders ------------------------------------------------------
+
+` { doc: "`s3-origin(origin-id, bucket, oac)` - an `origin` block for
+`bucket` (an S3 bucket handle) reached through `oac` (an OAC handle), keyed
+to a cache behavior by `origin-id`.  Uses the bucket's regional domain
+name."
+    type: "string -> Node -> Node -> {{..}}" }
+s3-origin(origin-id, bucket, oac): {
+  origin_id: origin-id
+  domain_name: bucket.attr(:bucket_regional_domain_name)
+  origin_access_control_id: oac.id
+}
+
+` { doc: "`cache-behavior(origin-id, opts)` - a `default_cache_behavior`
+block targeting `origin-id`, redirecting viewers to HTTPS and using the
+AWS-managed CachingOptimized policy.  `opts` overrides any field."
+    type: "string -> {{..}} -> {{..}}" }
+cache-behavior(origin-id, opts): {
+  target_origin_id: origin-id
+  viewer_protocol_policy: "redirect-to-https"
+  allowed_methods: ["GET", "HEAD"]
+  cached_methods: ["GET", "HEAD"]
+  cache_policy_id: caching-optimized
+} << opts
+
+# Distribution --------------------------------------------------------
+
+` { doc: "`distribution(local, opts)` - an `aws_cloudfront_distribution`.
+Defaults cover the boilerplate - `enabled`, no geo restriction, the
+default CloudFront certificate - leaving `opts` to supply `origin` (a list
+of origin blocks) and `default_cache_behavior`.  The handle's `.attr(:arn)`
+wires an S3 bucket policy back to this distribution."
+    type: "string -> {{origin: [{{..}}], default_cache_behavior: {{..}}, ..}} -> Node" }
+distribution(local, opts): tf.resource("aws_cloudfront_distribution", local) @ {
+  enabled: true
+  restrictions: { geo_restriction: { restriction_type: "none" } }
+  viewer_certificate: { cloudfront_default_certificate: true }
+} << opts

@@ -1,0 +1,53 @@
+{ doc: "AWS RDS (relational database) constructors for the Terraform-JSON
+core (`tf.eu`), targeting the AWS provider v6 (`hashicorp/aws`).
+
+An RDS instance sits inside a VPC: it takes a DB subnet group built from a
+VPC's private subnets (`aws.eu`) and one or more security groups, all
+threaded by handle.  The master password is left to RDS to generate and
+store in Secrets Manager (`manage_master_user_password`), so - as
+everywhere in this corpus - no secret appears in the generated JSON.
+
+  - subnet-group     : an aws_db_subnet_group across VPC subnets
+  - parameter-group  : an aws_db_parameter_group
+  - instance         : an aws_db_instance, by subnet-group handle
+
+Credentials for the provider come from the standard AWS environment."
+
+  requires: ">=0.8"
+  import: "tf=tf.eu" }
+
+# Placement -----------------------------------------------------------
+
+` { doc: "`subnet-group(local, subnets, opts)` - an `aws_db_subnet_group`
+spanning `subnets` (a list of subnet handles, mapped to their ids).  The
+handle's `.attr(:name)` wires database instances."
+    type: "string -> [Node] -> {{..}} -> Node" }
+subnet-group(local, subnets, opts): tf.resource("aws_db_subnet_group", local) @ {
+  name: local
+  subnet_ids: subnets map(.id)
+} << opts
+
+` { doc: "`parameter-group(local, engine-family, opts)` - an
+`aws_db_parameter_group` for `engine-family` (e.g. `postgres16`).  `opts`
+carries the `parameter` blocks."
+    type: "string -> string -> {{..}} -> Node" }
+parameter-group(local, engine-family, opts): tf.resource("aws_db_parameter_group", local) @ {
+  name: local
+  family: engine-family
+} << opts
+
+# Instance ------------------------------------------------------------
+
+` { doc: "`instance(local, group, opts)` - an `aws_db_instance` placed in
+`group` (a DB subnet-group handle).  `manage_master_user_password`
+defaults on (RDS generates the password into Secrets Manager - none
+appears here), and `skip_final_snapshot` defaults on for easy teardown.
+`opts` carries `engine`, `engine_version`, `instance_class`,
+`allocated_storage`, `db_name`, `username`, `vpc_security_group_ids`, ..."
+    type: "string -> Node -> {{engine: string, instance_class: string, ..}} -> Node" }
+instance(local, group, opts): tf.resource("aws_db_instance", local) @ {
+  identifier: local
+  db_subnet_group_name: group.attr(:name)
+  manage_master_user_password: true
+  skip_final_snapshot: true
+} << opts

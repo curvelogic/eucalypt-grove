@@ -2,7 +2,7 @@
 # Cloudflare DNS (cloudflare.eu) and WAF (cloudflare-waf.eu) modules.
 #
 # Run with: eu test tests.eu
-{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu", "gh=github.eu", "aws=aws.eu", "s3=aws-s3.eu", "ec2=aws-ec2.eu", "iam=aws-iam.eu", "eks=aws-eks.eu"] }
+{ import: ["tf.eu", "cloudflare.eu", "cloudflare-waf.eu", "cloudflare-workers.eu", "gh=github.eu", "aws=aws.eu", "s3=aws-s3.eu", "ec2=aws-ec2.eu", "iam=aws-iam.eu", "eks=aws-eks.eu", "rds=aws-rds.eu", "cf=aws-cloudfront.eu"] }
 
 # ---- Core: references, handles, document assembly -------------------
 
@@ -434,4 +434,53 @@ test-eks-compute: {
   δ: fp.body.pod_execution_role_arn = "${{aws_iam_role.eks-fargate.arn}}"
   ε: (fp.body.selector head).namespace = "serverless"
   RESULT: (α ∧ β ∧ γ ∧ δ ∧ ε) then(:PASS, :FAIL)
+}
+
+# ---- RDS: an instance in a VPC, no secret in the config ------------
+
+` { target: :test-rds-instance }
+test-rds-instance: {
+  v: aws.vpc("main"){ cidr_block: "10.0.0.0/16" }
+  sn0: aws.subnet("db-0", v){ cidr_block: "10.0.0.0/24" }
+  sn1: aws.subnet("db-1", v){ cidr_block: "10.0.1.0/24" }
+  sg: aws.security-group("db", v){ ingress: [] }
+  grp: rds.subnet-group("main", [sn0, sn1]){}
+  db: rds.instance("app", grp){ engine: "postgres", instance_class: "db.t3.micro", vpc_security_group_ids: [sg.id] }
+  α: grp.body.subnet_ids = ["${{aws_subnet.db-0.id}}", "${{aws_subnet.db-1.id}}"]
+  β: db.body.db_subnet_group_name = "${{aws_db_subnet_group.main.name}}"
+  γ: db.body.manage_master_user_password = true              # RDS keeps the password; none in the config
+  δ: (db.body.vpc_security_group_ids head) = "${{aws_security_group.db.id}}"
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+# ---- CloudFront: S3 origin via OAC, admitted by ARN ----------------
+
+` { target: :test-cloudfront-s3 }
+test-cloudfront-s3: {
+  bkt: s3.bucket("site"){ bucket: "acme-site" }
+  oac: cf.origin-access-control("site"){}
+  dist: cf.distribution("site"){
+    origin: [cf.s3-origin("site-s3", bkt, oac)]
+    default_cache_behavior: cf.cache-behavior("site-s3"){}
+  }
+  o: dist.body.origin head
+  α: o.domain_name = "${{aws_s3_bucket.site.bucket_regional_domain_name}}"   # origin by bucket handle
+  β: o.origin_access_control_id = "${{aws_cloudfront_origin_access_control.site.id}}"
+  γ: dist.body.default_cache_behavior.viewer_protocol_policy = "redirect-to-https"
+  δ: dist.body.viewer_certificate.cloudfront_default_certificate = true       # default boilerplate
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}
+
+` { target: :test-cloudfront-policy }
+test-cloudfront-policy: {
+  bkt: s3.bucket("site"){ bucket: "acme-site" }
+  dist: cf.distribution("site"){ origin: [], default_cache_behavior: {} }
+  pol: s3.bucket-policy(bkt, {
+    Statement: [{ Effect: "Allow", Action: "s3:GetObject",
+                  Condition: { StringEquals: { 'AWS:SourceArn': dist.attr(:arn) } } }]
+  })
+  # the OAC bucket policy admits the distribution by ARN; the exotic
+  # `AWS:SourceArn` key is a single-quoted identifier
+  α: pol.body.policy str.contains?("aws_cloudfront_distribution.site.arn")
+  RESULT: α then(:PASS, :FAIL)
 }

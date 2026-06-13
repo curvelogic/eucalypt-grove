@@ -1,0 +1,73 @@
+{ doc: "An AWS CloudFront distribution in front of a private S3 bucket,
+generated as Terraform JSON (provider v6, `hashicorp/aws`), composed from
+`aws-s3.eu` and `aws-cloudfront.eu`.
+
+The classic static-site-on-S3 pattern, done the modern way:
+
+  - a private bucket (hardened by `aws-s3.eu`'s `private-bucket` - no
+    public access);
+  - an Origin Access Control so CloudFront signs its requests to S3;
+  - a distribution whose origin points at the bucket's regional domain
+    through the OAC;
+  - a bucket policy admitting *exactly* this distribution, matched by its
+    ARN.
+
+The bucket / OAC / distribution triangle is wired entirely by handle - the
+origin domain, the OAC id and the distribution ARN are all references, so
+a typo is a Eucalypt error rather than a broken deployment.
+
+Render (from the `terraform/` directory):
+
+    eu -j examples/aws-cloudfront.eu > cloudfront.tf.json
+    terraform init && terraform validate
+
+Credentials come from the standard AWS environment; nothing sensitive
+appears in the JSON."
+
+  import: ["tf=../tf.eu", "aws=../aws.eu", "s3=../aws-s3.eu", "cf=../aws-cloudfront.eu"] }
+
+region: "us-east-1"
+
+# ---- Origin: a private bucket (from aws-s3.eu) ---------------------
+
+site: s3.private-bucket("site", { bucket: "acme-site-assets", tags: { Name: "site" } })
+
+# ---- CDN: OAC + distribution (from aws-cloudfront.eu) --------------
+
+oac: cf.origin-access-control("site"){}
+
+dist: cf.distribution("site"){
+  comment: "acme static site"
+  default_root_object: "index.html"
+  origin: [cf.s3-origin("site-s3", site.handle, oac)]
+  default_cache_behavior: cf.cache-behavior("site-s3"){}
+}
+
+# ---- The bucket admits this distribution, by ARN -------------------
+
+# `AWS:SourceArn` has a colon, so the condition key is a single-quoted
+# identifier; the document is JSON-encoded by `bucket-policy`.
+site-arn: site.handle.attr(:arn)
+site-policy: s3.bucket-policy(site.handle, {
+  Version: "2012-10-17"
+  Statement: [
+    {
+      Sid: "AllowCloudFrontServicePrincipal"
+      Effect: "Allow"
+      Principal: { Service: "cloudfront.amazonaws.com" }
+      Action: "s3:GetObject"
+      Resource: "{site-arn}/*"
+      Condition: { StringEquals: { 'AWS:SourceArn': dist.attr(:arn) } }
+    },
+  ]
+})
+
+# ---- Document ------------------------------------------------------
+
+all-nodes: concat[
+  site.nodes,
+  [oac, dist, site-policy],
+]
+
+` :main
+main: tf.document(aws.provider-config(region, "~> 6") ‖ all-nodes)

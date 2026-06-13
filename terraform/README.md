@@ -58,6 +58,8 @@ waf.all-of[
 | `aws-ec2.eu` | AWS EC2 (provider **v6**) — compute on a VPC: an `aws_ami` data source, key pairs, instances (in a subnet, by AMI handle), launch templates and autoscaling groups (across a list of subnet handles), and EBS volumes with attachments. Instances and the ASG reference subnets, security groups and the AMI by handle. |
 | `aws-iam.eu` | AWS IAM (provider **v6**) — roles, service trust policies (`assume-role`), and managed-policy attachments. Policies are eucalypt data, JSON-encoded at the boundary; `service-role` assembles a role plus its attachments in one call. |
 | `aws-eks.eu` | AWS EKS (provider **v6**) — a Kubernetes cluster with two kinds of compute: a managed `node-group` on EC2 and a `fargate-profile` for serverless pods. Pulls VPC subnets (`aws.eu`) and IAM roles (`aws-iam.eu`) together by handle — the cross-module story end to end. |
+| `aws-rds.eu` | AWS RDS (provider **v6**) — a database instance in a VPC: a DB subnet group across private subnets, a parameter group, and an `aws_db_instance` wired to them by handle. The master password is left to RDS (`manage_master_user_password`), so no secret appears in the JSON. |
+| `aws-cloudfront.eu` | AWS CloudFront (provider **v6**) — a CDN distribution in front of a private S3 bucket via an Origin Access Control. Origin domain, OAC id and distribution ARN are threaded by handle; `s3-origin` / `cache-behavior` helpers tame the deeply nested distribution, and the S3 bucket policy admits exactly this distribution by ARN. |
 
 ## Running
 
@@ -74,6 +76,8 @@ eu -j examples/aws-vpc.eu > vpc.tf.json
 eu -j examples/aws-s3.eu > s3.tf.json
 eu -j examples/aws-ec2.eu > ec2.tf.json
 eu -j examples/aws-eks.eu > eks.tf.json
+eu -j examples/aws-rds.eu > rds.tf.json
+eu -j examples/aws-cloudfront.eu > cloudfront.tf.json
 terraform init && terraform validate           # offline; no credentials needed
 ```
 
@@ -118,6 +122,14 @@ at apply time; no secrets appear in the generated JSON.
   and subnets (`aws.eu`), three IAM service roles (`aws-iam.eu`), and the
   cluster with a managed node group and a Fargate profile (`aws-eks.eu`),
   every ARN and subnet id threaded by handle. 14 resources + 1 data source.
+- `examples/aws-rds.eu` — a PostgreSQL instance on a VPC: a DB subnet group
+  across two AZs, a parameter group and a security group, all wired into
+  the instance by handle, with the master password managed by RDS (none in
+  the JSON). 7 resources + 1 data source.
+- `examples/aws-cloudfront.eu` — a private S3 site fronted by CloudFront
+  through an Origin Access Control, with a bucket policy admitting exactly
+  that distribution by ARN — the bucket / OAC / distribution triangle wired
+  entirely by handle. 7 resources.
 
 ## Types
 
@@ -154,10 +166,11 @@ blob.
 
 **Next:**
 
-- More AWS — ECS / Fargate services, RDS, CloudFront, and deeper IAM
-  (inline policies, OIDC). (`aws-ec2.eu` covers instances + autoscaling,
-  `aws-iam.eu` roles, and `aws-eks.eu` the cluster with managed-node and
-  Fargate compute.)
+- More AWS — ECS / Fargate services, ElastiCache, Route 53, and deeper IAM
+  (inline policies, OIDC). (`aws-rds.eu` and `aws-cloudfront.eu` join VPC /
+  S3 / EC2 / IAM / EKS.)
+- More providers — GCP (GCE / GCS / GKE) to mirror AWS on a third major
+  cloud; or non-Terraform targets such as cloud-init and Tailscale ACLs.
 - More Cloudflare — Zero Trust / Access, load balancing, account / ops.
 
 With Cloudflare, GitHub and AWS all sharing one unchanged `tf.eu` core,
