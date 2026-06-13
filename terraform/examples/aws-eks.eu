@@ -1,0 +1,86 @@
+{ doc: "An AWS EKS (Kubernetes) cluster generated as Terraform JSON
+(provider v6, `hashicorp/aws`), composed from three modules.
+
+This is the cross-module story end to end:
+
+  - `aws.eu` supplies the VPC and a subnet per availability zone;
+  - `aws-iam.eu` supplies three service roles (cluster, node, Fargate
+    pod-execution), each a trust policy plus its managed-policy
+    attachments built in one `service-role` call;
+  - `aws-eks.eu` supplies the cluster and its two kinds of compute - a
+    managed EC2 `node-group` and a serverless `fargate-profile`.
+
+Every cross-reference - role ARNs, subnet ids, the cluster name - is
+threaded by handle, so the cluster, its roles and its network stay one
+checked model instead of a sheaf of matching ARN strings.
+
+Render (from the `terraform/` directory):
+
+    eu -j examples/aws-eks.eu > eks.tf.json
+    terraform init && terraform validate
+
+Credentials come from the standard AWS environment; nothing sensitive
+appears in the JSON."
+
+  import: ["tf=../tf.eu", "aws=../aws.eu", "iam=../aws-iam.eu", "eks=../aws-eks.eu"] }
+
+region: "eu-west-1"
+
+# ---- Network (from aws.eu) -----------------------------------------
+
+azs-wanted: [0, 1]
+azs: aws.availability-zones("available")
+vpc: aws.vpc("main"){ cidr_block: "10.0.0.0/16", tags: { Name: "main" } }
+
+# A subnet per AZ - EKS spreads the cluster, its nodes and its pods
+# across all of them.
+cluster-subnet(i): aws.subnet("cluster-{i}", vpc){
+  cidr_block: "10.0.{i}.0/24"
+  availability_zone: azs.attr("names[{i}]")
+  tags: { Name: "cluster-{i}" }
+}
+cluster-subnets: azs-wanted map(cluster-subnet)
+
+# ---- IAM roles (from aws-iam.eu) -----------------------------------
+
+# Each role is a trust policy plus its managed attachments in one call.
+cluster-role: iam.service-role("eks-cluster", "eks.amazonaws.com", [
+  "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy",
+])
+node-role: iam.service-role("eks-node", "ec2.amazonaws.com", [
+  "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy",
+  "arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy",
+  "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly",
+])
+fargate-role: iam.service-role("eks-fargate", "eks-fargate-pods.amazonaws.com", [
+  "arn:aws:iam::aws:policy/AmazonEKSFargatePodExecutionRolePolicy",
+])
+
+# ---- Cluster and compute (from aws-eks.eu) -------------------------
+
+k8s: eks.cluster("main", cluster-role.handle, cluster-subnets){ version: "1.30" }
+
+# Managed EC2 nodes for everyday workloads ...
+workers: eks.node-group("default", k8s, node-role.handle, cluster-subnets){
+  instance_types: ["t3.medium"]
+  scaling_config: { desired_size: 2, min_size: 2, max_size: 4 }
+}
+
+# ... and a Fargate profile for serverless pods in the `serverless`
+# namespace - no nodes to manage.
+serverless: eks.fargate-profile("serverless", k8s, fargate-role.handle, cluster-subnets){
+  selector: [{ namespace: "serverless" }]
+}
+
+# ---- Document ------------------------------------------------------
+
+all-nodes: concat[
+  [vpc, azs, k8s, workers, serverless],
+  cluster-subnets,
+  cluster-role.nodes,
+  node-role.nodes,
+  fargate-role.nodes,
+]
+
+` :main
+main: tf.document(aws.provider-config(region, "~> 6") ‖ all-nodes)

@@ -1,0 +1,98 @@
+{ doc: "AWS EC2 (compute) constructors for the Terraform-JSON core
+(`tf.eu`), targeting the AWS provider v6 (`hashicorp/aws`).
+
+This module composes with `aws.eu`: an instance or autoscaling group is
+placed in VPC subnets and wired to security groups *by handle*, so the
+network and the compute that runs on it stay one consistent model.  An AMI
+data source threads its `.id` into instances and launch templates; a
+launch-template handle threads its `.id` into an autoscaling group, which
+spreads across a list of subnet handles; an EBS volume and an instance are
+joined by a volume attachment.
+
+Instance and volume types are free-form strings, so safety here comes from
+the `Node` handle types (a mistyped cross-reference is a `check` error)
+rather than from enums.  Credentials come from the standard AWS
+environment, so no secrets appear in the generated JSON.
+
+  - ami                : the aws_ami data source (most_recent)
+  - key-pair           : an aws_key_pair
+  - instance           : an aws_instance in a subnet, by AMI handle
+  - launch-template    : an aws_launch_template, by AMI handle
+  - autoscaling-group  : an aws_autoscaling_group across subnet handles
+  - ebs-volume         : an aws_ebs_volume
+  - volume-attachment  : attach a volume to an instance"
+
+  requires: ">=0.8"
+  import: "tf=tf.eu" }
+
+# AMI lookup ----------------------------------------------------------
+
+` { doc: "`ami(local, opts)` - the `aws_ami` data source, defaulting to
+`most_recent`.  `opts` carries `owners` and the `filter` blocks that pick
+the image (e.g. an `al2023` name pattern).  The handle's `.id` wires
+instances and launch templates."
+    type: "string -> {{..}} -> Node" }
+ami(local, opts): tf.data("aws_ami", local) @ { most_recent: true } << opts
+
+# Keys ----------------------------------------------------------------
+
+` { doc: "`key-pair(local, opts)` - an `aws_key_pair`.  `opts` carries
+`key_name` and the `public_key` material."
+    type: "string -> {{..}} -> Node" }
+key-pair(local, opts): tf.resource("aws_key_pair", local) @ {} << opts
+
+# Instances -----------------------------------------------------------
+
+` { doc: "`instance(local, image, subnet, opts)` - an `aws_instance` from
+`image` (an AMI handle) in `subnet` (a subnet handle).  `opts` carries
+`instance_type` (required), `vpc_security_group_ids` (a list of SG
+handles' ids), `key_name`, `user_data`, `tags`, ...  The handle's `.id`
+wires volume attachments."
+    type: "string -> Node -> Node -> {{instance_type: string, ..}} -> Node" }
+instance(local, image, subnet, opts): tf.resource("aws_instance", local) @ {
+  ami: image.id
+  subnet_id: subnet.id
+} << opts
+
+# Launch templates and autoscaling ------------------------------------
+
+` { doc: "`launch-template(local, image, opts)` - an `aws_launch_template`
+from `image` (an AMI handle).  `opts` carries `instance_type`,
+`vpc_security_group_ids`, `key_name`, `user_data`, `tag_specifications`,
+...  The handle's `.id` wires an autoscaling group."
+    type: "string -> Node -> {{instance_type: string, ..}} -> Node" }
+launch-template(local, image, opts): tf.resource("aws_launch_template", local) @ {
+  image_id: image.id
+} << opts
+
+` { doc: "`autoscaling-group(local, lt, subnets, opts)` - an
+`aws_autoscaling_group` running `lt` (a launch-template handle, latest
+version) across `subnets` (a list of subnet handles, mapped to their ids
+for `vpc_zone_identifier`).  `opts` carries `min_size`, `max_size`,
+`desired_capacity`, `health_check_type`, ..."
+    type: "string -> Node -> [Node] -> {{..}} -> Node" }
+autoscaling-group(local, lt, subnets, opts): tf.resource("aws_autoscaling_group", local) @ {
+  launch_template: { id: lt.id, version: "$Latest" }
+  vpc_zone_identifier: subnets map(.id)
+} << opts
+
+# Block storage -------------------------------------------------------
+
+` { doc: "`ebs-volume(local, az, opts)` - an `aws_ebs_volume` in
+availability zone `az`.  `opts` carries `size` (GiB), `type` (e.g.
+`gp3`), `encrypted`, `tags`, ...  The handle's `.id` wires a volume
+attachment."
+    type: "string -> string -> {{..}} -> Node" }
+ebs-volume(local, az, opts): tf.resource("aws_ebs_volume", local) @ {
+  availability_zone: az
+} << opts
+
+` { doc: "`volume-attachment(local, device, volume, instance)` - an
+`aws_volume_attachment` exposing `volume` (an EBS volume handle) on
+`instance` (an instance handle) at `device` (e.g. `/dev/sdh`)."
+    type: "string -> string -> Node -> Node -> Node" }
+volume-attachment(local, device, volume, instance): tf.resource("aws_volume_attachment", local) @ {
+  device_name: device
+  volume_id: volume.id
+  instance_id: instance.id
+}
