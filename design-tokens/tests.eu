@@ -1,0 +1,62 @@
+# tests.eu — invariants for the design-token model and formatters.
+#
+# Run with: eu test tests.eu
+{ import: "t=tokens.eu" }
+
+` :suppress
+sample: {
+  color: { blue: { '500': t.color("#3b82f6") }, neutral: { '900': t.color("#171717") } }
+  space: { md: t.dimension("16px") }
+  semantic: { primary: color.blue.'500', text: color.neutral.'900' }
+}
+
+# ---- Tree walk -----------------------------------------------------
+
+` { target: :test-flatten }
+test-flatten: {
+  α: (t.flatten(sample) count) = 5     # 2 colours + 1 space + 2 semantic leaves
+  RESULT: α then(:PASS, :FAIL)
+}
+
+# ---- CSS, with references resolved at generation time --------------
+
+` { target: :test-css }
+test-css: {
+  c: t.to-css(sample)
+  α: c str.contains?("--color-blue-500: #3b82f6;")
+  β: c str.contains?("--semantic-primary: #3b82f6;")     # reference -> resolved literal
+  γ: c str.contains?("--space-md: 16px;")
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
+
+# ---- Android: snake names, #AARRGGBB colours, px -> dp -------------
+
+` { target: :test-android }
+test-android: {
+  a: t.to-android(sample)
+  α: a str.contains?(c"<color name=\"color_blue_500\">#FF3B82F6</color>")
+  β: a str.contains?(c"<dimen name=\"space_md\">16dp</dimen>")
+  RESULT: (α ∧ β) then(:PASS, :FAIL)
+}
+
+# ---- iOS: camelCase names, hex -> 0-1 UIColor floats --------------
+
+` { target: :test-ios }
+test-ios: {
+  i: t.to-ios(sample)
+  α: i str.contains?("static let colorBlue500 = UIColor")
+  β: i str.contains?("green: 0.510")                      # 0x82 = 130; 130/255 -> 0.510
+  RESULT: (α ∧ β) then(:PASS, :FAIL)
+}
+
+# ---- Overlays: a theme is its difference from the base ------------
+
+` { target: :test-overlay }
+test-overlay: {
+  base: { semantic: { bg: t.color("#fafafa"), fg: t.color("#000000") } }
+  dark: { semantic: { bg: t.color("#171717") } }
+  merged: base << dark
+  α: merged.semantic.bg.value = "#171717"     # overlay wins where it sets a value
+  β: merged.semantic.fg.value = "#000000"     # base survives where the overlay is silent
+  RESULT: (α ∧ β) then(:PASS, :FAIL)
+}

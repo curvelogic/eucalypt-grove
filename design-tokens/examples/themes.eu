@@ -1,0 +1,43 @@
+{ doc: "Light and dark themes from one base, using `<<` to overlay.
+
+The base defines the palette and a light semantic layer.  The dark theme is
+a small overlay - only the semantic roles that change - deep-merged onto the
+base with `<<`.  So a theme is its difference from the base, not a second
+full copy, and both render to CSS from the same source.
+
+Render (from this directory):
+
+    eu -x text examples/themes.eu          > light.css
+    eu -x text -t dark examples/themes.eu  > dark.css"
+
+  import: ["t=../tokens.eu"] }
+
+# Base: palette + a light semantic layer.
+base: {
+  color: {
+    neutral: { '50': t.color("#fafafa"), '100': t.color("#f5f5f5"), '900': t.color("#171717") }
+    blue: { '400': t.color("#60a5fa"), '600': t.color("#2563eb") }
+  }
+  semantic: {
+    bg: color.neutral.'50'
+    surface: color.neutral.'100'
+    fg: color.neutral.'900'
+    accent: color.blue.'600'
+  }
+}
+
+# Dark theme: only the roles that differ from the base.
+dark-overlay: {
+  semantic: {
+    bg: base.color.neutral.'900'
+    surface: base.color.neutral.'900'
+    fg: base.color.neutral.'50'
+    accent: base.color.blue.'400'
+  }
+}
+
+` :main
+main: t.to-css(base)
+
+` :dark
+dark: t.to-css(base << dark-overlay)
