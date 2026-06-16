@@ -1,0 +1,53 @@
+{ doc: "One brand's design tokens, rendered to five platforms from a single
+source.
+
+A palette (colour scales + spacing + radii), then a `semantic` layer that
+*references* the palette - `semantic.primary` is `color.blue.600`, resolved
+at generation time, so the literal `#2563eb` is what each platform emits and
+a renamed palette entry can't leave a stale copy behind.  The same `tokens`
+tree produces CSS, SCSS, a JS object, Android XML and iOS Swift.
+
+Render (from this directory):
+
+    eu -x text examples/brand.eu             > tokens.css
+    eu -x text -t scss    examples/brand.eu  > _tokens.scss
+    eu -x text -t js      examples/brand.eu  > tokens.js
+    eu -x text -t android examples/brand.eu  > colors.xml
+    eu -x text -t ios     examples/brand.eu  > Tokens.swift"
+
+  import: ["t=../tokens.eu"] }
+
+tokens: {
+  color: {
+    blue: { '500': t.color("#3b82f6"), '600': t.color("#2563eb"), '700': t.color("#1d4ed8") }
+    neutral: { '50': t.color("#fafafa"), '500': t.color("#737373"), '900': t.color("#171717") }
+    red: { '500': t.color("#ef4444") }
+  }
+  space: { '1': t.dimension("4px"), '2': t.dimension("8px"), '4': t.dimension("16px"), '6': t.dimension("24px") }
+  radius: { sm: t.dimension("4px"), md: t.dimension("8px") }
+
+  # Semantic tokens reference the palette - resolved here, not at runtime.
+  semantic: {
+    text: color.neutral.'900'
+    muted: color.neutral.'500'
+    surface: color.neutral.'50'
+    primary: color.blue.'600'
+    danger: color.red.'500'
+  }
+}
+
+# One source of truth, five platform outputs.
+` :main
+main: t.to-css(tokens)
+
+` :scss
+scss: t.to-scss(tokens)
+
+` :js
+js: t.to-js(tokens)
+
+` :android
+android: t.to-android(tokens)
+
+` :ios
+ios: t.to-ios(tokens)

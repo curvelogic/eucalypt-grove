@@ -1,0 +1,128 @@
+{ doc: "Design tokens as eucalypt data, rendered to many platform formats
+from one source.
+
+A token tree is nested groups of leaf tokens (`color` / `dimension`); a
+leaf carries a `value` and a `type`.  The same tree renders to CSS custom
+properties, SCSS variables, a JS object, Android XML and iOS Swift - so the
+platforms can't disagree, the way a hand-kept copy per platform does.
+Three things eucalypt brings beyond a string templater:
+
+  - references resolve at generation time - a token that aliases another
+    is an ordinary value reference, and the resolved literal is emitted;
+  - `<<` layers brand / theme overlays onto a base tree;
+  - colour re-encoding is a function - hex stays hex for CSS, becomes
+    `#AARRGGBB` for Android and 0-1 floats for iOS, computed here.
+
+Each formatter returns a string; render with `eu -x text`.
+
+  - color / dimension : leaf-token constructors
+  - to-css / to-scss / to-js / to-android / to-ios : platform formatters"
+
+  requires: ">=0.8" }
+
+# Leaf tokens ---------------------------------------------------------
+
+` { doc: "`color(hex)` - a colour token with value `hex` (e.g. `#3b82f6`)."
+    type: "string -> {{..}}" }
+color(hex): { value: hex, type: :color }
+
+` { doc: "`dimension(d)` - a dimension token with value `d` (e.g. `16px`)."
+    type: "string -> {{..}}" }
+dimension(d): { value: d, type: :dimension }
+
+# Tree walk -----------------------------------------------------------
+
+` :internal
+leaf?(b): b has(:value)
+` :internal
+prepend(k, [path, tok]): [cons(k, path), tok]
+` :internal
+flat-entry([k, v]): leaf?(v) then([[[k], v]], flatten(v) map(prepend(k)))
+` { doc: "`flatten(tree)` - the token tree as a flat list of `[path, token]`
+pairs, where `path` is the list of group keys down to the leaf."
+    type: "{{..}} -> [({{..}})]" }
+flatten(tree): tree elements mapcat(flat-entry)
+
+# Name casing (segments split on `-`, then joined per platform) -------
+
+` :internal
+seg-words(seg): str.of(seg) str.split-on("[-]")
+` :internal
+words(path): path mapcat(seg-words)
+` :internal
+cap(s): { cs: s str.letters, h: cs head str.to-upper, t: cs tail str.join-on(""), out: "{h}{t}" }.out
+` :internal
+kebab(path): words(path) str.join-on("-")
+` :internal
+snake(path): words(path) str.join-on("_")
+` :internal
+camel(path): { ws: words(path), h: ws head, t: ws tail map(cap) str.join-on(""), out: "{h}{t}" }.out
+
+# Colour encoding -----------------------------------------------------
+
+` :internal
+hex-vals: { '0': 0 '1': 1 '2': 2 '3': 3 '4': 4 '5': 5 '6': 6 '7': 7 '8': 8 '9': 9 a: 10 b: 11 c: 12 d: 13 e: 14 f: 15 }
+` :internal
+hex-byte(s): foldl(byte-step, 0, s str.to-lower str.letters)
+` :internal
+byte-step(acc, c): (acc * 16) + (hex-vals lookup-or(sym(c), 0))
+` :internal
+rgb(hex): { cs: hex str.letters tail
+            r: hex-byte(cs take(2) str.join-on(""))
+            g: hex-byte(cs drop(2) take(2) str.join-on(""))
+            b: hex-byte(cs drop(4) take(2) str.join-on("")) }
+` :internal
+hex-argb(hex): { body: hex str.letters tail str.join-on("") str.to-upper, out: "#FF{body}" }.out
+` :internal
+ios-color(hex): {
+  c: rgb(hex)
+  rf: c.r ÷ 255
+  gf: c.g ÷ 255
+  bf: c.b ÷ 255
+  out: "UIColor(red: {rf:%.3f}, green: {gf:%.3f}, blue: {bf:%.3f}, alpha: 1)"
+}.out
+
+# Formatters ----------------------------------------------------------
+
+` :internal
+css-line([path, tok]): { n: kebab(path), v: tok.value, line: c"  --{n}: {v};" }.line
+` { doc: "`to-css(tree)` - render `tree` to CSS custom properties under
+`:root`."
+    type: "{{..}} -> string" }
+to-css(tree): { body: flatten(tree) map(css-line) str.join-on(c"\n"), out: c":root \{\n{body}\n\}\n" }.out
+
+` :internal
+scss-line([path, tok]): { n: kebab(path), v: tok.value, line: c"${n}: {v};" }.line
+` { doc: "`to-scss(tree)` - render `tree` to SCSS variables."
+    type: "{{..}} -> string" }
+to-scss(tree): flatten(tree) map(scss-line) str.join-on(c"\n")
+
+` :internal
+js-line([path, tok]): { n: kebab(path), v: tok.value, line: c"  \"{n}\": \"{v}\"," }.line
+` { doc: "`to-js(tree)` - render `tree` to a JS `tokens` object (flat,
+kebab-cased keys)."
+    type: "{{..}} -> string" }
+to-js(tree): { body: flatten(tree) map(js-line) str.join-on(c"\n"), out: c"export const tokens = \{\n{body}\n\};\n" }.out
+
+` :internal
+android-value(tok): (tok.type = :color) then(hex-argb(tok.value), tok.value str.replace("px", "dp"))
+` :internal
+android-line([path, tok]): {
+  n: snake(path)
+  v: android-value(tok)
+  tag: (tok.type = :color) then("color", "dimen")
+  line: c"  <{tag} name=\"{n}\">{v}</{tag}>"
+}.line
+` { doc: "`to-android(tree)` - render `tree` to an Android `resources` XML
+(`<color>` as `#AARRGGBB`, `<dimen>` in `dp`)."
+    type: "{{..}} -> string" }
+to-android(tree): { body: flatten(tree) map(android-line) str.join-on(c"\n"), out: c"<resources>\n{body}\n</resources>\n" }.out
+
+` :internal
+ios-value(tok): (tok.type = :color) then(ios-color(tok.value), tok.value str.replace("px", ""))
+` :internal
+ios-line([path, tok]): { n: camel(path), v: ios-value(tok), line: c"  static let {n} = {v}" }.line
+` { doc: "`to-ios(tree)` - render `tree` to a Swift `Tokens` enum (colours
+as `UIColor` 0-1 floats, dimensions as `CGFloat` points)."
+    type: "{{..}} -> string" }
+to-ios(tree): { body: flatten(tree) map(ios-line) str.join-on(c"\n"), out: c"enum Tokens \{\n{body}\n\}\n" }.out
