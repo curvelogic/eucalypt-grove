@@ -1,0 +1,97 @@
+{ doc: "An algorithmic colour-palette generator: a base colour in, a full
+tonal ramp (50-950) out, plus WCAG contrast as a checkable number.
+
+Where the design-tokens corpus *shapes* data, this one *computes* it.  A
+ramp is produced by mixing the base toward white (the tints) and toward
+black (the shades) in sRGB; contrast is the real WCAG ratio, luminance
+linearised through the sRGB gamma curve - so `aa?` / `aaa?` are honest
+accessibility gates, not eyeballing.  The output ramps are exactly the
+colour scales the design-tokens corpus consumes.
+
+  - mix              : blend two hex colours in sRGB
+  - ramp             : a 50-950 tonal ramp from one base colour
+  - luminance / contrast : WCAG relative luminance and contrast ratio
+  - aa? / aaa?       : WCAG AA (4.5) / AAA (7) contrast gates"
+
+  requires: ">=0.8" }
+
+# Hex <-> RGB ---------------------------------------------------------
+
+` :internal
+hex-vals: { '0': 0 '1': 1 '2': 2 '3': 3 '4': 4 '5': 5 '6': 6 '7': 7 '8': 8 '9': 9 a: 10 b: 11 c: 12 d: 13 e: 14 f: 15 }
+` :internal
+byte-step(acc, c): (acc * 16) + (hex-vals lookup-or(sym(c), 0))
+` :internal
+hex-byte(s): foldl(byte-step, 0, s str.to-lower str.letters)
+` :internal
+rgb(hex): { cs: hex str.letters tail
+            r: hex-byte(cs take(2) str.join-on(""))
+            g: hex-byte(cs drop(2) take(2) str.join-on(""))
+            b: hex-byte(cs drop(4) take(2) str.join-on("")) }
+` :internal
+hex-chars: "0123456789abcdef" str.letters
+` :internal
+byte-hex(n): { hi: hex-chars !! (n / 16), lo: hex-chars !! (n % 16), out: "{hi}{lo}" }.out
+
+# Mixing --------------------------------------------------------------
+
+` :internal
+mix-chan(a, b, t): floor((a * (1 - t)) + (b * t) + 0.5)
+` { doc: "`mix(hex1, hex2, t)` - blend `hex1` toward `hex2` by fraction `t`
+(0-1), per sRGB channel."
+    type: "string -> string -> number -> string" }
+mix(hex1, hex2, t): {
+  a: rgb(hex1)
+  b: rgb(hex2)
+  r: byte-hex(mix-chan(a.r, b.r, t))
+  g: byte-hex(mix-chan(a.g, b.g, t))
+  bl: byte-hex(mix-chan(a.b, b.b, t))
+  out: "#{r}{g}{bl}"
+}.out
+
+# Tonal ramp ----------------------------------------------------------
+
+` :internal
+tints: [["50", 0.95], ["100", 0.9], ["200", 0.75], ["300", 0.6], ["400", 0.3]]
+` :internal
+shades: [["600", 0.15], ["700", 0.3], ["800", 0.45], ["900", 0.6]]
+` :internal
+tint-entry(base, [step, amt]): [sym(step), mix(base, "#ffffff", amt)]
+` :internal
+shade-entry(base, [step, amt]): [sym(step), mix(base, "#000000", amt)]
+` { doc: "`ramp(base)` - a 10-stop tonal ramp keyed `50`..`900`: lighter
+stops mix `base` toward white, darker stops toward black, with `500` the
+base itself.  Returns a block of hex colours."
+    type: "string -> {{..}}" }
+ramp(base): block(concat[
+  tints map(tint-entry(base)),
+  [[sym("500"), base]],
+  shades map(shade-entry(base)),
+])
+
+# WCAG contrast -------------------------------------------------------
+
+` :internal
+chan-lin(c): { x: c ÷ 255 }.((x <= 0.03928) then(x ÷ 12.92, ((x + 0.055) ÷ 1.055) ^ 2.4))
+` { doc: "`luminance(hex)` - WCAG relative luminance of `hex` (0-1), with
+sRGB gamma linearisation."
+    type: "string -> number" }
+luminance(hex): { c: rgb(hex) }.((0.2126 * chan-lin(c.r)) + (0.7152 * chan-lin(c.g)) + (0.0722 * chan-lin(c.b)))
+
+` { doc: "`contrast(hex1, hex2)` - the WCAG contrast ratio between two
+colours, from 1 (identical) to 21 (black on white)."
+    type: "string -> string -> number" }
+contrast(hex1, hex2): {
+  l1: luminance(hex1)
+  l2: luminance(hex2)
+  hi: max-of([l1, l2])
+  lo: min-of([l1, l2])
+}.((hi + 0.05) ÷ (lo + 0.05))
+
+` { doc: "`aa?(fg, bg)` - true if `fg` on `bg` meets WCAG AA (>= 4.5:1)."
+    type: "string -> string -> bool" }
+aa?(fg, bg): contrast(fg, bg) >= 4.5
+
+` { doc: "`aaa?(fg, bg)` - true if `fg` on `bg` meets WCAG AAA (>= 7:1)."
+    type: "string -> string -> bool" }
+aaa?(fg, bg): contrast(fg, bg) >= 7

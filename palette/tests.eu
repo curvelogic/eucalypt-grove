@@ -1,0 +1,36 @@
+# tests.eu — invariants for the colour-palette generator.
+#
+# Run with: eu test tests.eu
+{ import: "p=palette.eu" }
+
+# ---- Mixing --------------------------------------------------------
+
+` { target: :test-mix }
+test-mix: {
+  α: p.mix("#000000", "#ffffff", 0.5) = "#808080"      # the midpoint is mid-grey
+  β: p.mix("#3b82f6", "#ffffff", 0) = "#3b82f6"         # t = 0 keeps the base
+  γ: p.mix("#3b82f6", "#000000", 1) = "#000000"         # t = 1 reaches the target
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
+
+# ---- Tonal ramp ----------------------------------------------------
+
+` { target: :test-ramp }
+test-ramp: {
+  r: p.ramp("#3b82f6")
+  α: r.'500' = "#3b82f6"                                 # 500 is the base itself
+  β: (r keys count) = 10                                 # 50 .. 900
+  γ: p.luminance(r.'50') > p.luminance(r.'900')          # the 50 stop is lighter than 900
+  RESULT: (α ∧ β ∧ γ) then(:PASS, :FAIL)
+}
+
+# ---- WCAG contrast and gates ---------------------------------------
+
+` { target: :test-contrast }
+test-contrast: {
+  α: p.contrast("#000000", "#ffffff") = 21.0            # the WCAG maximum
+  β: p.contrast("#ffffff", "#ffffff") = 1.0             # identical colours -> 1
+  γ: p.aaa?("#171717", "#fafafa")                        # dark on light clears AAA
+  δ: (p.aa?("#3b82f6", "#ffffff")) = false               # blue on white fails AA (3.68:1)
+  RESULT: (α ∧ β ∧ γ ∧ δ) then(:PASS, :FAIL)
+}

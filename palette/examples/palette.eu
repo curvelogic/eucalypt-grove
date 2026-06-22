@@ -1,0 +1,37 @@
+{ doc: "A full colour palette generated from a handful of base colours,
+with WCAG accessibility gates computed rather than eyeballed.
+
+Each base colour becomes a 50-950 tonal ramp.  The `checks` then report the
+WCAG contrast ratio for a few real pairings and whether each clears AA / AAA
+- numbers, not guesswork.  The ramps are exactly the colour scales the
+design-tokens corpus consumes, so this feeds straight into a token tree.
+
+Render (from this directory):
+
+    eu examples/palette.eu               # the ramps + accessibility report
+    eu -j examples/palette.eu -t ramps   # just the colour scales"
+
+  import: ["p=../palette.eu"] }
+
+# One base colour each -> a full tonal ramp.
+palette: {
+  blue: p.ramp("#3b82f6")
+  neutral: p.ramp("#737373")
+  red: p.ramp("#ef4444")
+  green: p.ramp("#22c55e")
+}
+
+# Accessibility gates - computed, not eyeballed.
+report(fg, bg): { ratio: p.contrast(fg, bg), aa: p.aa?(fg, bg), aaa: p.aaa?(fg, bg) }
+
+checks: {
+  body-text: report(palette.neutral.'900', palette.neutral.'50')   # dark text on a light surface
+  primary-button: report("#ffffff", palette.blue.'600')            # white label on the brand colour
+  muted-text: report(palette.neutral.'500', palette.neutral.'50')  # muted text on a light surface
+}
+
+` :ramps
+ramps: palette
+
+` :main
+main: { ramps: palette, gates: checks }
