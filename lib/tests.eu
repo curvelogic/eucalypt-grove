@@ -63,9 +63,10 @@ test-document: {
 
 # ---- Round-trip integrity ------------------------------------------
 # examples/feed.xml was emitted from the feed model below.  Importing it
-# through eucalypt's own XML parser and re-emitting must reproduce exactly
-# what the model emits: parse . emit reproduces emit, so the data survives
-# a full XML round-trip (entities decoded on import, re-escaped on emit).
+# through eucalypt's own XML parser must reproduce the model *exactly* -
+# `el` normalises tags to symbols so a constructed element is structurally
+# identical to an imported one - proving the emitter is the importer's
+# inverse: entities decoded on import, the structure otherwise preserved.
 
 ` { target: :test-roundtrip }
 test-roundtrip: {
@@ -87,7 +88,5 @@ test-roundtrip: {
        title: "A second note"
        updated: "2026-06-22T08:30:00Z"
        summary: "Short and uneventful." }] map(entry-el)])
-  from-model: model x.to-xml-pretty
-  from-import: parsed x.to-xml-pretty
-  RESULT: (from-model = from-import) then(:PASS, :FAIL)
+  RESULT: (model = parsed) then(:PASS, :FAIL)
 }

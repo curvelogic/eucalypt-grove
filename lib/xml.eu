@@ -10,7 +10,7 @@ produces**, so this emitter is its inverse: an element is a list
 
     [tag, attrs, child...]
 
-- a tag string, then an attribute block, then zero or more children - and
+- a tag symbol, then an attribute block, then zero or more children - and
 a child is either another element list or a bare string (a text node).
 Importing `xml@f.xml` yields exactly this, so `import` -> transform ->
 `to-xml` round-trips (see `tests.eu`).
@@ -31,20 +31,27 @@ Render with `eu -x text`:
   requires: ">=0.8" }
 
 # Model ---------------------------------------------------------------
+# An element is a list `[tag, attrs, child...]`, matching what eucalypt's
+# XML importer produces: the tag is a *symbol*, attrs a block, and a child
+# is another element or a bare text string.  `el` accepts a string or a
+# symbol tag and normalises it to a symbol, so a constructed element is
+# structurally identical to an imported one (the round-trip test relies on
+# this).
+#
+# These are variable-length, heterogeneous lists, which the type system
+# cannot describe yet, so the constructors and renderers carry no type
+# annotation; only the string-in / string-out helpers are typed.
 
-` { doc: "`el(tag, attrs, children)` - an element: `attrs` is a block of
-attribute name -> value, `children` a list of child elements and/or text
-strings.  Matches the importer's `[tag, attrs, child...]` shape."
-    type: "string -> {{..}} -> [a] -> [a]" }
-el(tag, attrs, children): concat[[tag, attrs], children]
+` { doc: "`el(tag, attrs, children)` - an element.  `tag` is a string or
+symbol (normalised to a symbol); `attrs` a block of attribute name ->
+value; `children` a list of child elements and/or text strings." }
+el(tag, attrs, children): concat[[tag str.of sym, attrs], children]
 
-` { doc: "`el-(tag, children)` - an element with no attributes."
-    type: "string -> [a] -> [a]" }
+` { doc: "`el-(tag, children)` - an element with no attributes." }
 el-(tag, children): el(tag, {}, children)
 
 ` { doc: "`leaf(tag, attrs, s)` - an element whose only child is the text
-`s` (e.g. `<title>Hello</title>`)."
-    type: "string -> {{..}} -> string -> [a]" }
+`s` (e.g. `<title>Hello</title>`)." }
 leaf(tag, attrs, s): el(tag, attrs, [s])
 
 # Escaping ------------------------------------------------------------
@@ -62,12 +69,12 @@ escape-text(s): s sub("&", "&amp;") sub("<", "&lt;") sub(">", "&gt;")
 ` { doc: "`escape-attr(s)` - escape an attribute value: `escape-text` plus
 the double- and single-quote characters."
     type: "string -> string" }
-escape-attr(s): escape-text(s) sub(c"\"", "&quot;") sub("'", "&apos;")
+escape-attr(s): s escape-text sub(c"\"", "&quot;") sub("'", "&apos;")
 
 # Attributes ----------------------------------------------------------
 
 ` :internal
-attr([k, v]): { ev: escape-attr(str.of(v)), out: c" {k}=\"{ev}\"" }.out
+attr([k, v]): { ev: v str.of escape-attr, out: c" {k}=\"{ev}\"" }.out
 
 ` :internal
 attrs-str(attrs): attrs elements map(attr) str.join-on("")
@@ -75,21 +82,20 @@ attrs-str(attrs): attrs elements map(attr) str.join-on("")
 # Compact renderer ----------------------------------------------------
 
 ` :internal
-render(node): node string? then(escape-text(node), render-el(node))
+render(node): node string? then(node escape-text, node render-el)
 
 ` :internal
 render-el(e): {
   tag: e head
-  a: attrs-str(e nth(1))
+  a: e nth(1) attrs-str
   kids: e drop(2)
   inner: kids map(render) str.join-on("")
   out: ((kids count) = 0) then(c"<{tag}{a}/>", c"<{tag}{a}>{inner}</{tag}>")
 }.out
 
 ` { doc: "`to-xml(node)` - render an element to compact XML (no
-insignificant whitespace).  Empty elements self-close as `<tag/>`."
-    type: "[a] -> string" }
-to-xml(node): render(node)
+insignificant whitespace).  Empty elements self-close as `<tag/>`." }
+to-xml(node): node render
 
 # Pretty renderer -----------------------------------------------------
 # An element with any element child is laid out over multiple indented
@@ -98,7 +104,7 @@ to-xml(node): render(node)
 
 ` :internal
 render-p(ind, node): {
-  esc: escape-text(node)
+  esc: node escape-text
   txt: c"{ind}{esc}"
   out: node string? then(txt, render-el-p(ind, node))
 }.out
@@ -106,7 +112,7 @@ render-p(ind, node): {
 ` :internal
 render-el-p(ind, e): {
   tag: e head
-  a: attrs-str(e nth(1))
+  a: e nth(1) attrs-str
   kids: e drop(2)
   cind: c"{ind}  "
   has-el: ((kids filter(list?) count) > 0)
@@ -117,8 +123,7 @@ render-el-p(ind, e): {
     has-el then(c"{ind}<{tag}{a}>\n{block}\n{ind}</{tag}>", c"{ind}<{tag}{a}>{inner}</{tag}>"))
 }.out
 
-` { doc: "`to-xml-pretty(node)` - render an element to indented XML."
-    type: "[a] -> string" }
+` { doc: "`to-xml-pretty(node)` - render an element to indented XML." }
 to-xml-pretty(node): render-p("", node)
 
 # Documents -----------------------------------------------------------
@@ -128,11 +133,9 @@ to-xml-pretty(node): render-p("", node)
 declaration: c"<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
 
 ` { doc: "`document(node)` - a complete document: declaration + compact
-body + trailing newline."
-    type: "[a] -> string" }
-document(node): { body: to-xml(node), out: c"{declaration}\n{body}\n" }.out
+body + trailing newline." }
+document(node): { body: node to-xml, out: c"{declaration}\n{body}\n" }.out
 
 ` { doc: "`document-pretty(node)` - a complete document: declaration +
-indented body + trailing newline."
-    type: "[a] -> string" }
-document-pretty(node): { body: to-xml-pretty(node), out: c"{declaration}\n{body}\n" }.out
+indented body + trailing newline." }
+document-pretty(node): { body: node to-xml-pretty, out: c"{declaration}\n{body}\n" }.out
