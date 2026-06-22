@@ -74,7 +74,7 @@ escape-attr(s): s escape-text sub(c"\"", "&quot;") sub("'", "&apos;")
 # Attributes ----------------------------------------------------------
 
 ` :internal
-attr([k, v]): { ev: v str.of escape-attr, out: c" {k}=\"{ev}\"" }.out
+attr[k, v]: { ev: v str.of escape-attr, out: c" {k}=\"{ev}\"" }.out
 
 ` :internal
 attrs-str(attrs): attrs elements map(attr) str.join-on("")
