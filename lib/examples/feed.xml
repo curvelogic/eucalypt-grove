@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Notes &amp; Asides</title>
+  <id>urn:example:feed</id>
+  <updated>2026-06-22T10:00:00Z</updated>
+  <entry>
+    <id>urn:example:1</id>
+    <title>On &lt;tags&gt; &amp; ampersands</title>
+    <updated>2026-06-20T09:00:00Z</updated>
+    <summary type="text">Why "special" characters need escaping.</summary>
+  </entry>
+  <entry>
+    <id>urn:example:2</id>
+    <title>A second note</title>
+    <updated>2026-06-22T08:30:00Z</updated>
+    <summary type="text">Short and uneventful.</summary>
+  </entry>
+</feed>
+
