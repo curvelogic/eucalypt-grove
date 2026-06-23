@@ -39,3 +39,29 @@ main: doc x.to-xml        # <note><to>Tove</to><body>Tom &amp; Jerry</body></not
 `x.document` / `x.document-pretty` wrap the same body with an XML declaration.
 
 Render with the text exporter: `eu -x text file.eu`.
+
+#### XML-like element syntax (deferred — pending a parser fix)
+
+A terser, more XML-like element form is intended via eucalypt's *idiot brackets*
+(circumfix operators), where `⟨ tag attrs ⟩` is the start tag and a juxtaposed
+`[children]` completes it:
+
+```
+⟨ parts ⟩: x.el(parts head, parts nth(1))   # define once per unit
+feed: ⟨ :a { href: "x" } ⟩["hi"]            # intended → <a href="x">hi</a>
+```
+
+This is **blocked for now**: on the pinned `eu` (0.8.1+1970) the postfix
+`[…]`/`{…}` call-sugar does not attach to a circumfix-operator result, so
+`⟨…⟩[…]` parses as catenation (*"tried to call a list as a function"*) rather
+than a call — it only works parenthesised, `(⟨…⟩)[…]`. That looks like a parser
+bug and is being investigated upstream; once fixed, the unparenthesised form is
+the one we want.
+
+Until then the same thing already works through currying on `el`, since a
+delimited `{…}`/`[…]` postfix-applies to a *call*:
+
+```
+el(:a){ href: "x" }["hi"]    # → [:a, {href: "x"}, "hi"]  (render with to-xml)
+```
+
