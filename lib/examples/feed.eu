@@ -1,12 +1,11 @@
-# A worked example for ../xml.eu: a small Atom feed assembled from data.
-#
-# Atom is a representative XML target - namespaced root, repeated nested
-# entries, and text that must be escaped (note the "&" in a title).  The
-# feed is built as ordinary eucalypt data and rendered with the shared
-# helper; there is no second source of truth and no hand-written markup.
-#
-#   eu -x text examples/feed.eu > feed.xml
-{ import: "x=../xml.eu" }
+{ import: "x=../xml.eu"
+  doc: "A worked example for ../xml.eu: a small Atom feed assembled from data.
+Atom is a representative XML target — a namespaced root, repeated nested entries,
+and text that must be escaped (note the `&` in a title).  The feed is built as
+ordinary eucalypt data and rendered with the shared helper; there is no second
+source of truth and no hand-written markup.
+
+    eu -x text examples/feed.eu > feed.xml" }
 
 # The data --------------------------------------------------------------
 

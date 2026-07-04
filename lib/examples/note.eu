@@ -1,15 +1,15 @@
-# A worked example for ../xml.eu using the terser, XML-like *operator*
-# syntax.  Eucalypt's idiot brackets (circumfix operators) let a start tag
-# and its children read almost like the markup they produce:
-#
-#     ⟨ tag attrs ⟩[ children... ]   ->   <tag attrs>children...</tag>
-#
-# The operator is a one-line delegate to `el`, defined once per file (an
-# operator can't come through a *namespaced* import, so it lives at the use
-# site).  `attrs` is always written explicitly - `{}` when there are none.
-#
-#   eu -x text examples/note.eu > note.xml
-{ import: "x=../xml.eu" }
+{ import: "x=../xml.eu"
+  doc: "A worked example for ../xml.eu using the terser, XML-like *operator*
+syntax.  Eucalypt's idiot brackets (circumfix operators) let a start tag and its
+children read almost like the markup they produce:
+
+    ⟨ tag attrs ⟩[ children... ]   ->   <tag attrs>children...</tag>
+
+The operator is a one-line delegate to `el`, defined once per file (an operator
+can't come through a *namespaced* import, so it lives at the use site).  `attrs`
+is always written explicitly — an empty block when the element has none.
+
+    eu -x text examples/note.eu > note.xml" }
 
 ` { doc: "`⟨ tag attrs ⟩[children]` - an XML element, the importer's shape." }
 ⟨ parts ⟩: x.el(parts head, parts nth(1))
