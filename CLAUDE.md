@@ -41,16 +41,16 @@ A curated subset; the full list is in `syntax-gotchas.md` upstream.
   `{ ev: escape(v), out: c"...{ev}..." }.out`. Also: a string literal inside the
   interpolation (`{f("x")}`) collides with the outer quotes — avoid it.
 - **Catenation is lowest precedence (20); `.` is tight (90).** `a f` means `f(a)`
-  (pipeline). All infix operators bind tighter than catenation, so parenthesise
-  comparisons in expressions: `((xs count) = 0)`, not `xs count = 0`.
+  (pipeline). Nearly all infix operators bind tighter than catenation (the `//…`
+  expectation operators are the exception), so parenthesise comparisons in
+  expressions: `((xs count) = 0)`, not `xs count = 0`.
 - **Block fields shadow outer names.** Every `name:` in a block literal shadows any
   outer binding of that name *for the whole block, including its own RHS* — so a
   binding that calls a prelude function of the same name recurses forever. Rename
   it (`total: items count`, not `count: items count`).
 - **Other traps.** `/` is floor division (use `÷` for exact); `->` is `const`, not
   a lambda; each `_` is a *new* anaphoric parameter (`_0` to reuse); `has` /
-  `lookup-or` / `deep-find` take **symbols** (`:key`); `str.split-on` is a **regex**;
-  many "obvious" functions don't exist — check the prelude reference.
+  `lookup-or` / `deep-find` take **symbols** (`:key`); `str.split-on` is a **regex**.
 
 ## Verifying a corpus
 

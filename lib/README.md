@@ -44,12 +44,13 @@ Render with the text exporter: `eu -x text file.eu`.
 
 For markup-heavy documents there is a terser, more XML-like element form via
 eucalypt's *idiot brackets* (circumfix operators), where `⟨ tag attrs ⟩` is the
-start tag and a juxtaposed `[children]` completes it. `⟨ tag attrs ⟩` curries
-`el`, and the `[children]` postfix applies it:
+start tag and a juxtaposed `[children]` completes it. `⟨ tag attrs ⟩` curries the
+constructor, and the `[children]` postfix applies it:
 
 ```
-⟨ parts ⟩: x.el(parts head, parts nth(1))   # define once per file
-a: ⟨ :a { href: "x" } ⟩["hi"]               # → <a href="x">hi</a>
+⟨ parts ⟩: (parts count) > 1 then(x.el(parts head, parts second), x.el-(parts head))
+a: ⟨ :a { href: "x" } ⟩["hi"]      # → <a href="x">hi</a>
+br: ⟨ :br ⟩[]                       # → <br/>   (attrs optional)
 ```
 
 `examples/note.eu` renders a full document this way — nesting, attributes and
@@ -57,16 +58,16 @@ a: ⟨ :a { href: "x" } ⟩["hi"]               # → <a href="x">hi</a>
 
 ```
 note: ⟨ :note { id: "501" } ⟩[
-  ⟨ :to {} ⟩["Tove"],
-  ⟨ :from {} ⟩["Jani"],
+  ⟨ :to ⟩["Tove"],
+  ⟨ :from ⟩["Jani"],
   ⟨ :body { type: "text" } ⟩["Pack the maps & the compass."]
 ]
 ```
 
 Two things to know:
 
-- **`attrs` is always written**, `{}` when the element has none (`⟨ :br {} ⟩[]`
-  → `<br/>`).
+- **`attrs` is optional** — omit the block for an element with none (`⟨ :br ⟩[]`
+  → `<br/>`). The delegate dispatches on the part count to `el` or `el-`.
 - The operator is defined **at the use site**, not imported: a circumfix
   operator does not come through a *namespaced* import (`x=…`), so each file
   that wants it repeats the one-line delegate above. (The plain `el`/`el-`/`leaf`

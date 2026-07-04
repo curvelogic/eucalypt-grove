@@ -7,25 +7,25 @@
 # and checks the two agree.
 { import: ["x=xml.eu", "parsed=xml@examples/feed.xml", "note-parsed=xml@examples/note.xml"] }
 
-# The XML-like element operator (idiot brackets): `⟨ tag attrs ⟩[children]`.
-# A one-line delegate to `el`, defined at the use site because an operator
-# does not come through a *namespaced* import.  This is exactly the form a
-# consuming project writes; the tests below exercise it.
-⟨ parts ⟩: x.el(parts head, parts nth(1))
+# The XML-like element operator (idiot brackets): `⟨ tag attrs ⟩[children]`,
+# with `attrs` optional.  A one-line delegate defined at the use site because
+# an operator does not come through a *namespaced* import.  This is exactly the
+# form a consuming project writes; the tests below exercise it.
+⟨ parts ⟩: (parts count) > 1 then(x.el(parts head, parts second), x.el-(parts head))
 
 # ---- Escaping ------------------------------------------------------
 
 ` { target: :test-escape-text }
 test-escape-text: {
   got: x.escape-text("a & b < c > d")
-  RESULT: (got = "a &amp; b &lt; c &gt; d") then(:PASS, :FAIL)
+  RESULT: got = "a &amp; b &lt; c &gt; d" then(:PASS, :FAIL)
 }
 
 ` { target: :test-escape-attr }
 test-escape-attr: {
   got: x.escape-attr(c"q=\" amp=& apos=' lt=<")
   want: "q=&quot; amp=&amp; apos=&apos; lt=&lt;"
-  RESULT: (got = want) then(:PASS, :FAIL)
+  RESULT: got = want then(:PASS, :FAIL)
 }
 
 # ---- Construction + compact renderer (exact output) ----------------
@@ -33,41 +33,42 @@ test-escape-attr: {
 ` { target: :test-leaf }
 test-leaf: {
   got: x.leaf("to", {}, "Tove") x.to-xml
-  RESULT: (got = "<to>Tove</to>") then(:PASS, :FAIL)
+  RESULT: got = "<to>Tove</to>" then(:PASS, :FAIL)
 }
 
 ` { target: :test-self-close }
 test-self-close: {
   got: x.el("img", { src: "a&b", alt: "x" }, []) x.to-xml
   want: c"<img src=\"a&amp;b\" alt=\"x\"/>"
-  RESULT: (got = want) then(:PASS, :FAIL)
+  RESULT: got = want then(:PASS, :FAIL)
 }
 
 # Mixed content: an element child next to a text child that needs escaping.
 ` { target: :test-mixed-content }
 test-mixed-content: {
   got: x.el-("p", [x.leaf("b", {}, "hi"), "x & y"]) x.to-xml
-  RESULT: (got = "<p><b>hi</b>x &amp; y</p>") then(:PASS, :FAIL)
+  RESULT: got = "<p><b>hi</b>x &amp; y</p>" then(:PASS, :FAIL)
 }
 
 # ---- XML-like operator syntax --------------------------------------
-# `⟨ tag attrs ⟩[children]` is sugar for `el(tag, attrs, children)`:
-# `⟨ tag attrs ⟩` curries `el`, and the juxtaposed `[children]` applies it.
+# `⟨ tag attrs ⟩[children]` is sugar for `el(tag, attrs, children)` (or
+# `el-(tag, children)` when `attrs` is omitted): `⟨ tag attrs ⟩` curries the
+# constructor, and the juxtaposed `[children]` applies it.
 
 ` { target: :test-operator }
 test-operator: {
   got: (⟨ :a { href: "x" } ⟩["hi"]) x.to-xml
-  RESULT: (got = c"<a href=\"x\">hi</a>") then(:PASS, :FAIL)
+  RESULT: got = c"<a href=\"x\">hi</a>" then(:PASS, :FAIL)
 }
 
 # The operator form must build the *same* structure as the `el`/`leaf`
-# helpers - nesting, an attribute-less child, and a text sibling that needs
-# escaping - proving it is pure sugar with no semantic difference.
+# helpers - nesting, an attribute-less child (no braces), and a text sibling
+# that needs escaping - proving it is pure sugar with no semantic difference.
 ` { target: :test-operator-equiv }
 test-operator-equiv: {
-  op: ⟨ :p {} ⟩[⟨ :b {} ⟩["hi"], "x & y"]
+  op: ⟨ :p ⟩[⟨ :b ⟩["hi"], "x & y"]
   helper: x.el-("p", [x.leaf("b", {}, "hi"), "x & y"])
-  RESULT: (op = helper) then(:PASS, :FAIL)
+  RESULT: op = helper then(:PASS, :FAIL)
 }
 
 # Integrity: the operator-built note round-trips through eucalypt's own XML
@@ -76,12 +77,12 @@ test-operator-equiv: {
 ` { target: :test-operator-roundtrip }
 test-operator-roundtrip: {
   model: ⟨ :note { id: "501" } ⟩[
-    ⟨ :to {} ⟩["Tove"],
-    ⟨ :from {} ⟩["Jani"],
-    ⟨ :heading {} ⟩["Reminder"],
+    ⟨ :to ⟩["Tove"],
+    ⟨ :from ⟩["Jani"],
+    ⟨ :heading ⟩["Reminder"],
     ⟨ :body { type: "text" } ⟩["Pack the maps & the compass."]
   ]
-  RESULT: (model = note-parsed) then(:PASS, :FAIL)
+  RESULT: model = note-parsed then(:PASS, :FAIL)
 }
 
 # ---- Pretty renderer (exact output) --------------------------------
@@ -90,7 +91,7 @@ test-operator-roundtrip: {
 test-pretty: {
   doc: x.el("note", { id: "1" }, [x.leaf("to", {}, "Tove"), x.leaf("from", {}, "Jani")])
   want: c"<note id=\"1\">\n  <to>Tove</to>\n  <from>Jani</from>\n</note>"
-  RESULT: ((doc x.to-xml-pretty) = want) then(:PASS, :FAIL)
+  RESULT: (doc x.to-xml-pretty) = want then(:PASS, :FAIL)
 }
 
 # Mixed content under the pretty renderer: an element child beside a text
@@ -99,7 +100,7 @@ test-pretty: {
 test-pretty-mixed: {
   doc: x.el-("a", [x.leaf("b", {}, "hi"), "x & y"])
   want: c"<a>\n  <b>hi</b>\n  x &amp; y\n</a>"
-  RESULT: ((doc x.to-xml-pretty) = want) then(:PASS, :FAIL)
+  RESULT: (doc x.to-xml-pretty) = want then(:PASS, :FAIL)
 }
 
 # ---- Document with declaration -------------------------------------
@@ -107,7 +108,7 @@ test-pretty-mixed: {
 ` { target: :test-document }
 test-document: {
   want: c"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<a>b</a>\n"
-  RESULT: ((x.leaf("a", {}, "b") x.document) = want) then(:PASS, :FAIL)
+  RESULT: (x.leaf("a", {}, "b") x.document) = want then(:PASS, :FAIL)
 }
 
 # ---- Round-trip integrity ------------------------------------------
@@ -137,5 +138,5 @@ test-roundtrip: {
        title: "A second note"
        updated: "2026-06-22T08:30:00Z"
        summary: "Short and uneventful." }] map(entry-el)])
-  RESULT: (model = parsed) then(:PASS, :FAIL)
+  RESULT: model = parsed then(:PASS, :FAIL)
 }

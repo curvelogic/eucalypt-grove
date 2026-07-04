@@ -32,11 +32,11 @@ A terser, XML-like *operator* form is available at the use site via
 eucalypt's idiot brackets (circumfix operators) - see examples/note.eu.
 Define a one-line delegate
 
-    ⟨ parts ⟩: el(parts head, parts nth(1))
+    ⟨ parts ⟩: (parts count) > 1 then(el(parts head, parts second), el-(parts head))
 
-and then `⟨ tag attrs ⟩[children]` reads like the markup it emits: `⟨ tag
-attrs ⟩` curries `el` and the juxtaposed `[children]` applies it.  The operator
-lives at the use site because it cannot come through a *namespaced* import."
+and then `⟨ tag attrs ⟩[children]` reads like the markup it emits; `attrs` is
+optional (`⟨ :br ⟩[]` gives `<br/>`).  The operator lives at the use site because
+it cannot come through a *namespaced* import."
 
   requires: ">=0.11" }
 
@@ -97,10 +97,10 @@ render(node): node string? then(node escape-text, node render-el)
 ` :internal
 render-el(e): {
   tag: e head
-  a: e nth(1) attrs-str
+  a: e second attrs-str
   kids: e drop(2)
   inner: kids map(render) str.join-on("")
-  out: ((kids count) = 0) then(c"<{tag}{a}/>", c"<{tag}{a}>{inner}</{tag}>")
+  out: (kids count) = 0 then(c"<{tag}{a}/>", c"<{tag}{a}>{inner}</{tag}>")
 }.out
 
 ` { doc: "`to-xml(node)` - render an element to compact XML (no
@@ -123,13 +123,13 @@ render-p(ind, node): node string? then(indent(ind, node escape-text), render-el-
 ` :internal
 render-el-p(ind, e): {
   tag: e head
-  a: e nth(1) attrs-str
+  a: e second attrs-str
   kids: e drop(2)
   cind: c"{ind}  "
-  has-el: ((kids filter(list?) count) > 0)
+  has-el: (kids filter(list?) count) > 0
   inner: kids map(render) str.join-on("")
   block: kids map(render-p(cind)) str.join-on(c"\n")
-  out: ((kids count) = 0) then(
+  out: (kids count) = 0 then(
     c"{ind}<{tag}{a}/>",
     has-el then(c"{ind}<{tag}{a}>\n{block}\n{ind}</{tag}>", c"{ind}<{tag}{a}>{inner}</{tag}>"))
 }.out
