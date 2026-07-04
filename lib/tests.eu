@@ -5,7 +5,13 @@
 # `parsed` is examples/feed.xml read back through eucalypt's own XML
 # importer; the round-trip test rebuilds the same document with the helper
 # and checks the two agree.
-{ import: ["x=xml.eu", "parsed=xml@examples/feed.xml"] }
+{ import: ["x=xml.eu", "parsed=xml@examples/feed.xml", "note-parsed=xml@examples/note.xml"] }
+
+# The XML-like element operator (idiot brackets): `⟨ tag attrs ⟩[children]`.
+# A one-line delegate to `el`, defined at the use site because an operator
+# does not come through a *namespaced* import.  This is exactly the form a
+# consuming project writes; the tests below exercise it.
+⟨ parts ⟩: x.el(parts head, parts nth(1))
 
 # ---- Escaping ------------------------------------------------------
 
@@ -44,12 +50,55 @@ test-mixed-content: {
   RESULT: (got = "<p><b>hi</b>x &amp; y</p>") then(:PASS, :FAIL)
 }
 
+# ---- XML-like operator syntax --------------------------------------
+# `⟨ tag attrs ⟩[children]` is sugar for `el(tag, attrs, children)`:
+# `⟨ tag attrs ⟩` curries `el`, and the juxtaposed `[children]` applies it.
+
+` { target: :test-operator }
+test-operator: {
+  got: (⟨ :a { href: "x" } ⟩["hi"]) x.to-xml
+  RESULT: (got = c"<a href=\"x\">hi</a>") then(:PASS, :FAIL)
+}
+
+# The operator form must build the *same* structure as the `el`/`leaf`
+# helpers - nesting, an attribute-less child, and a text sibling that needs
+# escaping - proving it is pure sugar with no semantic difference.
+` { target: :test-operator-equiv }
+test-operator-equiv: {
+  op: ⟨ :p {} ⟩[⟨ :b {} ⟩["hi"], "x & y"]
+  helper: x.el-("p", [x.leaf("b", {}, "hi"), "x & y"])
+  RESULT: (op = helper) then(:PASS, :FAIL)
+}
+
+# Integrity: the operator-built note round-trips through eucalypt's own XML
+# importer.  examples/note.xml was emitted from examples/note.eu (the same
+# operator model rebuilt here); importing it must reproduce that model.
+` { target: :test-operator-roundtrip }
+test-operator-roundtrip: {
+  model: ⟨ :note { id: "501" } ⟩[
+    ⟨ :to {} ⟩["Tove"],
+    ⟨ :from {} ⟩["Jani"],
+    ⟨ :heading {} ⟩["Reminder"],
+    ⟨ :body { type: "text" } ⟩["Pack the maps & the compass."]
+  ]
+  RESULT: (model = note-parsed) then(:PASS, :FAIL)
+}
+
 # ---- Pretty renderer (exact output) --------------------------------
 
 ` { target: :test-pretty }
 test-pretty: {
   doc: x.el("note", { id: "1" }, [x.leaf("to", {}, "Tove"), x.leaf("from", {}, "Jani")])
   want: c"<note id=\"1\">\n  <to>Tove</to>\n  <from>Jani</from>\n</note>"
+  RESULT: ((doc x.to-xml-pretty) = want) then(:PASS, :FAIL)
+}
+
+# Mixed content under the pretty renderer: an element child beside a text
+# child.  Both go on their own indented line and the text is escaped.
+` { target: :test-pretty-mixed }
+test-pretty-mixed: {
+  doc: x.el-("a", [x.leaf("b", {}, "hi"), "x & y"])
+  want: c"<a>\n  <b>hi</b>\n  x &amp; y\n</a>"
   RESULT: ((doc x.to-xml-pretty) = want) then(:PASS, :FAIL)
 }
 

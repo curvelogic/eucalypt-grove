@@ -40,28 +40,41 @@ main: doc x.to-xml        # <note><to>Tove</to><body>Tom &amp; Jerry</body></not
 
 Render with the text exporter: `eu -x text file.eu`.
 
-#### XML-like element syntax (deferred — pending a parser fix)
+#### XML-like element syntax (the operator form)
 
-A terser, more XML-like element form is intended via eucalypt's *idiot brackets*
-(circumfix operators), where `⟨ tag attrs ⟩` is the start tag and a juxtaposed
-`[children]` completes it:
-
-```
-⟨ parts ⟩: x.el(parts head, parts nth(1))   # define once per unit
-feed: ⟨ :a { href: "x" } ⟩["hi"]            # intended → <a href="x">hi</a>
-```
-
-This is **blocked for now**: on the pinned `eu` (0.8.1+1970) the postfix
-`[…]`/`{…}` call-sugar does not attach to a circumfix-operator result, so
-`⟨…⟩[…]` parses as catenation (*"tried to call a list as a function"*) rather
-than a call — it only works parenthesised, `(⟨…⟩)[…]`. That looks like a parser
-bug and is being investigated upstream; once fixed, the unparenthesised form is
-the one we want.
-
-Until then the same thing already works through currying on `el`, since a
-delimited `{…}`/`[…]` postfix-applies to a *call*:
+For markup-heavy documents there is a terser, more XML-like element form via
+eucalypt's *idiot brackets* (circumfix operators), where `⟨ tag attrs ⟩` is the
+start tag and a juxtaposed `[children]` completes it. `⟨ tag attrs ⟩` curries
+`el`, and the `[children]` postfix applies it:
 
 ```
-el(:a){ href: "x" }["hi"]    # → [:a, {href: "x"}, "hi"]  (render with to-xml)
+⟨ parts ⟩: x.el(parts head, parts nth(1))   # define once per file
+a: ⟨ :a { href: "x" } ⟩["hi"]               # → <a href="x">hi</a>
 ```
+
+`examples/note.eu` renders a full document this way — nesting, attributes and
+`&`-escaping all read close to the markup they produce:
+
+```
+note: ⟨ :note { id: "501" } ⟩[
+  ⟨ :to {} ⟩["Tove"],
+  ⟨ :from {} ⟩["Jani"],
+  ⟨ :body { type: "text" } ⟩["Pack the maps & the compass."]
+]
+```
+
+Two things to know:
+
+- **`attrs` is always written**, `{}` when the element has none (`⟨ :br {} ⟩[]`
+  → `<br/>`).
+- The operator is defined **at the use site**, not imported: a circumfix
+  operator does not come through a *namespaced* import (`x=…`), so each file
+  that wants it repeats the one-line delegate above. (The plain `el`/`el-`/`leaf`
+  constructors do come through the namespaced import, and remain the better fit
+  for a computed or variable-length child list — see `examples/feed.eu`.)
+
+This needs `eu` **0.11+**: on 0.8.x the postfix `[…]`/`{…}` call-sugar did not
+attach to a circumfix-operator result (`⟨…⟩[…]` parsed as catenation), so the
+form only worked parenthesised. That parser bug is fixed as of 0.11, which the
+grove now pins.
 

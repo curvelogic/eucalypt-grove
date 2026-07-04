@@ -26,9 +26,19 @@ Render with `eu -x text`:
   - document        : prepend an XML declaration (compact)
   - document-pretty : prepend an XML declaration (indented)
   - escape-text /
-    escape-attr     : the escaping primitives, exposed for reuse"
+    escape-attr     : the escaping primitives, exposed for reuse
 
-  requires: ">=0.8" }
+A terser, XML-like *operator* form is available at the use site via
+eucalypt's idiot brackets (circumfix operators) - see examples/note.eu.
+Define a one-line delegate
+
+    ⟨ parts ⟩: el(parts head, parts nth(1))
+
+and then `⟨ tag attrs ⟩[children]` reads like the markup it emits: `⟨ tag
+attrs ⟩` curries `el` and the juxtaposed `[children]` applies it.  The operator
+lives at the use site because it cannot come through a *namespaced* import."
+
+  requires: ">=0.11" }
 
 # Model ---------------------------------------------------------------
 # An element is a list `[tag, attrs, child...]`, matching what eucalypt's
@@ -103,11 +113,12 @@ to-xml(node): node render
 # whitespace is injected into its text content.
 
 ` :internal
-render-p(ind, node): {
-  esc: node escape-text
-  txt: c"{ind}{esc}"
-  out: node string? then(txt, render-el-p(ind, node))
-}.out
+indent(ind, s): c"{ind}{s}"
+
+# Mirror the compact `render` (inline `then`, no intermediate block) so the
+# text branch's `escape-text` is only ever forced for a string node.
+` :internal
+render-p(ind, node): node string? then(indent(ind, node escape-text), render-el-p(ind, node))
 
 ` :internal
 render-el-p(ind, e): {
