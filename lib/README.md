@@ -76,5 +76,5 @@ Two things to know:
 This needs `eu` **0.11+**: on 0.8.x the postfix `[…]`/`{…}` call-sugar did not
 attach to a circumfix-operator result (`⟨…⟩[…]` parsed as catenation), so the
 form only worked parenthesised. That parser bug is fixed as of 0.11, which the
-grove now pins.
+grove now tracks (CI installs the latest `eu` release).
 

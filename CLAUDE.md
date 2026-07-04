@@ -54,7 +54,7 @@ A curated subset; the full list is in `syntax-gotchas.md` upstream.
 
 ## Verifying a corpus
 
-`eu` is installed in the environment (pinned in CI). For any change:
+`eu` is installed in the environment (CI tracks the latest release). For any change:
 
 ```
 eu test <corpus>/tests.eu          # test-* targets; checks RESULT: PASS

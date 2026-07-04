@@ -62,5 +62,5 @@ checks for `RESULT: PASS`. Tests that need IO set `requires-io: true` in their t
 metadata (skipped gracefully without `--allow-io`). The assertion operators (`//=`,
 `//=?`, `//=?>`, `//!`) validate values inside pipelines.
 
-CI installs the pinned `eu` release and runs every `*/tests.eu`; keep your project's
+CI installs the latest `eu` release and runs every `*/tests.eu`; keep your project's
 tests green.
