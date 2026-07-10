@@ -1,0 +1,142 @@
+# tests.eu - invariants for the xml.eu emitter and its escaping.
+#
+# Run with: eu test tests.eu
+#
+# `parsed` is examples/feed.xml read back through eucalypt's own XML
+# importer; the round-trip test rebuilds the same document with the helper
+# and checks the two agree.
+{ import: ["x=xml.eu", "parsed=xml@examples/feed.xml", "note-parsed=xml@examples/note.xml"] }
+
+# The XML-like element operator (idiot brackets): `⟨ tag attrs ⟩[children]`,
+# with `attrs` optional.  A one-line delegate defined at the use site because
+# an operator does not come through a *namespaced* import.  This is exactly the
+# form a consuming project writes; the tests below exercise it.
+⟨ parts ⟩: (parts count) > 1 then(x.el(parts head, parts second), x.el-(parts head))
+
+# ---- Escaping ------------------------------------------------------
+
+` { target: :test-escape-text }
+test-escape-text: {
+  got: x.escape-text("a & b < c > d")
+  RESULT: got = "a &amp; b &lt; c &gt; d" then(:PASS, :FAIL)
+}
+
+` { target: :test-escape-attr }
+test-escape-attr: {
+  got: x.escape-attr(c"q=\" amp=& apos=' lt=<")
+  want: "q=&quot; amp=&amp; apos=&apos; lt=&lt;"
+  RESULT: got = want then(:PASS, :FAIL)
+}
+
+# ---- Construction + compact renderer (exact output) ----------------
+
+` { target: :test-leaf }
+test-leaf: {
+  got: x.leaf("to", {}, "Tove") x.to-xml
+  RESULT: got = "<to>Tove</to>" then(:PASS, :FAIL)
+}
+
+` { target: :test-self-close }
+test-self-close: {
+  got: x.el("img", { src: "a&b", alt: "x" }, []) x.to-xml
+  want: c"<img src=\"a&amp;b\" alt=\"x\"/>"
+  RESULT: got = want then(:PASS, :FAIL)
+}
+
+# Mixed content: an element child next to a text child that needs escaping.
+` { target: :test-mixed-content }
+test-mixed-content: {
+  got: x.el-("p", [x.leaf("b", {}, "hi"), "x & y"]) x.to-xml
+  RESULT: got = "<p><b>hi</b>x &amp; y</p>" then(:PASS, :FAIL)
+}
+
+# ---- XML-like operator syntax --------------------------------------
+# `⟨ tag attrs ⟩[children]` is sugar for `el(tag, attrs, children)` (or
+# `el-(tag, children)` when `attrs` is omitted): `⟨ tag attrs ⟩` curries the
+# constructor, and the juxtaposed `[children]` applies it.
+
+` { target: :test-operator }
+test-operator: {
+  got: (⟨ :a { href: "x" } ⟩["hi"]) x.to-xml
+  RESULT: got = c"<a href=\"x\">hi</a>" then(:PASS, :FAIL)
+}
+
+# The operator form must build the *same* structure as the `el`/`leaf`
+# helpers - nesting, an attribute-less child (no braces), and a text sibling
+# that needs escaping - proving it is pure sugar with no semantic difference.
+` { target: :test-operator-equiv }
+test-operator-equiv: {
+  op: ⟨ :p ⟩[⟨ :b ⟩["hi"], "x & y"]
+  helper: x.el-("p", [x.leaf("b", {}, "hi"), "x & y"])
+  RESULT: op = helper then(:PASS, :FAIL)
+}
+
+# Integrity: the operator-built note round-trips through eucalypt's own XML
+# importer.  examples/note.xml was emitted from examples/note.eu (the same
+# operator model rebuilt here); importing it must reproduce that model.
+` { target: :test-operator-roundtrip }
+test-operator-roundtrip: {
+  model: ⟨ :note { id: "501" } ⟩[
+    ⟨ :to ⟩["Tove"],
+    ⟨ :from ⟩["Jani"],
+    ⟨ :heading ⟩["Reminder"],
+    ⟨ :body { type: "text" } ⟩["Pack the maps & the compass."]
+  ]
+  RESULT: model = note-parsed then(:PASS, :FAIL)
+}
+
+# ---- Pretty renderer (exact output) --------------------------------
+
+` { target: :test-pretty }
+test-pretty: {
+  doc: x.el("note", { id: "1" }, [x.leaf("to", {}, "Tove"), x.leaf("from", {}, "Jani")])
+  want: c"<note id=\"1\">\n  <to>Tove</to>\n  <from>Jani</from>\n</note>"
+  RESULT: (doc x.to-xml-pretty) = want then(:PASS, :FAIL)
+}
+
+# Mixed content under the pretty renderer: an element child beside a text
+# child.  Both go on their own indented line and the text is escaped.
+` { target: :test-pretty-mixed }
+test-pretty-mixed: {
+  doc: x.el-("a", [x.leaf("b", {}, "hi"), "x & y"])
+  want: c"<a>\n  <b>hi</b>\n  x &amp; y\n</a>"
+  RESULT: (doc x.to-xml-pretty) = want then(:PASS, :FAIL)
+}
+
+# ---- Document with declaration -------------------------------------
+
+` { target: :test-document }
+test-document: {
+  want: c"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<a>b</a>\n"
+  RESULT: (x.leaf("a", {}, "b") x.document) = want then(:PASS, :FAIL)
+}
+
+# ---- Round-trip integrity ------------------------------------------
+# examples/feed.xml was emitted from the feed model below.  Importing it
+# through eucalypt's own XML parser must reproduce the model *exactly* -
+# `el` normalises tags to symbols so a constructed element is structurally
+# identical to an imported one - proving the emitter is the importer's
+# inverse: entities decoded on import, the structure otherwise preserved.
+
+` { target: :test-roundtrip }
+test-roundtrip: {
+  entry-el(e): x.el-("entry", [
+    x.leaf("id", {}, e.id),
+    x.leaf("title", {}, e.title),
+    x.leaf("updated", {}, e.updated),
+    x.leaf("summary", { type: "text" }, e.summary)
+  ])
+  model: x.el("feed", { xmlns: "http://www.w3.org/2005/Atom" }, concat[
+    [x.leaf("title", {}, "Notes & Asides"),
+     x.leaf("id", {}, "urn:example:feed"),
+     x.leaf("updated", {}, "2026-06-22T10:00:00Z")],
+    [{ id: "urn:example:1"
+       title: "On <tags> & ampersands"
+       updated: "2026-06-20T09:00:00Z"
+       summary: c"Why \"special\" characters need escaping." },
+     { id: "urn:example:2"
+       title: "A second note"
+       updated: "2026-06-22T08:30:00Z"
+       summary: "Short and uneventful." }] map(entry-el)])
+  RESULT: model = parsed then(:PASS, :FAIL)
+}

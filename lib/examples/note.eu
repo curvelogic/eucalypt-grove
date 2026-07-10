@@ -1,0 +1,29 @@
+{ import: "x=../xml.eu"
+  doc: "A worked example for ../xml.eu using the terser, XML-like *operator*
+syntax.  Eucalypt's idiot brackets (circumfix operators) let a start tag and its
+children read almost like the markup they produce:
+
+    ⟨ tag attrs ⟩[ children... ]   ->   <tag attrs>children...</tag>
+
+The operator is a one-line delegate, defined once per file (an operator can't
+come through a *namespaced* import, so it lives at the use site).  `attrs` is
+optional — omit it (or the whole block) for an element that has none.
+
+    eu -x text examples/note.eu > note.xml" }
+
+` { doc: "`⟨ tag attrs ⟩[children]` - an XML element, the importer's shape;
+`attrs` is optional." }
+⟨ parts ⟩: (parts count) > 1 then(x.el(parts head, parts second), x.el-(parts head))
+
+# The classic note, built as nested elements - note the `&` that must be
+# escaped and the `type` attribute on `<body>`.  Elements with no attributes
+# drop the block entirely.
+note: ⟨ :note { id: "501" } ⟩[
+  ⟨ :to ⟩["Tove"],
+  ⟨ :from ⟩["Jani"],
+  ⟨ :heading ⟩["Reminder"],
+  ⟨ :body { type: "text" } ⟩["Pack the maps & the compass."]
+]
+
+` :main
+main: note x.document-pretty

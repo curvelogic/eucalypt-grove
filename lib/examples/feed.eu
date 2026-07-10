@@ -1,0 +1,43 @@
+{ import: "x=../xml.eu"
+  doc: "A worked example for ../xml.eu: a small Atom feed assembled from data.
+Atom is a representative XML target — a namespaced root, repeated nested entries,
+and text that must be escaped (note the `&` in a title).  The feed is built as
+ordinary eucalypt data and rendered with the shared helper; there is no second
+source of truth and no hand-written markup.
+
+    eu -x text examples/feed.eu > feed.xml" }
+
+# The data --------------------------------------------------------------
+
+site: {
+  title: "Notes & Asides"
+  id: "urn:example:feed"
+  updated: "2026-06-22T10:00:00Z"
+}
+
+entries: [
+  { id: "urn:example:1"
+    title: "On <tags> & ampersands"
+    updated: "2026-06-20T09:00:00Z"
+    summary: c"Why \"special\" characters need escaping." },
+  { id: "urn:example:2"
+    title: "A second note"
+    updated: "2026-06-22T08:30:00Z"
+    summary: "Short and uneventful." }
+]
+
+# Model -> XML ----------------------------------------------------------
+
+entry-el(e): x.el-("entry", [
+  x.leaf("id", {}, e.id),
+  x.leaf("title", {}, e.title),
+  x.leaf("updated", {}, e.updated),
+  x.leaf("summary", { type: "text" }, e.summary)
+])
+
+feed: x.el("feed", { xmlns: "http://www.w3.org/2005/Atom" },
+  concat[[x.leaf("title", {}, site.title), x.leaf("id", {}, site.id), x.leaf("updated", {}, site.updated)],
+         entries map(entry-el)])
+
+` :main
+main: feed x.document-pretty

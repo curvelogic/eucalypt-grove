@@ -47,7 +47,9 @@ eucalypt-grove/
 
 ## Running
 
-Install the `eu` binary (the grove pins **v0.7.0.1851**); see the
+Install the `eu` binary — the grove tracks the **latest** eu release and now
+needs **0.11+** (the XML-like operator syntax in `lib/xml.eu` relies on a parser
+fix from 0.11); see the
 [eucalypt releases](https://github.com/curvelogic/eucalypt/releases). Then, from a
 project directory:
 
@@ -83,5 +85,5 @@ green on `main`. A licence will be chosen as part of that step (see `PLAN.md` §
 
 ## Continuous integration
 
-CI installs the pinned `eu` release (verified by SHA-256) and runs every
+CI installs the latest `eu` release and runs every
 `*/tests.eu`. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).

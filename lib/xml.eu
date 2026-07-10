@@ -1,0 +1,152 @@
+{ doc: "Build and emit XML as text - the piece eucalypt is missing.
+
+Eucalypt *imports* XML but has no XML *exporter*, so XML targets (CSAF,
+OSCAL, SVG, RSS/Atom, MusicXML, KML/GPX, ...) have to be assembled as
+text.  This helper does that once, with correct escaping, so every such
+target can share it.
+
+The model is deliberately the **same shape eucalypt's own XML importer
+produces**, so this emitter is its inverse: an element is a list
+
+    [tag, attrs, child...]
+
+- a tag symbol, then an attribute block, then zero or more children - and
+a child is either another element list or a bare string (a text node).
+Importing `xml@f.xml` yields exactly this, so `import` -> transform ->
+`to-xml` round-trips (see `tests.eu`).
+
+Render with `eu -x text`:
+
+    eu -x text examples/note.eu > note.xml
+
+  - el / el- / leaf : construct an element (with / without attributes /
+                      with a single text child)
+  - to-xml          : render compact (no insignificant whitespace)
+  - to-xml-pretty   : render indented
+  - document        : prepend an XML declaration (compact)
+  - document-pretty : prepend an XML declaration (indented)
+  - escape-text /
+    escape-attr     : the escaping primitives, exposed for reuse
+
+A terser, XML-like *operator* form is available at the use site via
+eucalypt's idiot brackets (circumfix operators) - see examples/note.eu.
+Define a one-line delegate
+
+    ⟨ parts ⟩: (parts count) > 1 then(el(parts head, parts second), el-(parts head))
+
+and then `⟨ tag attrs ⟩[children]` reads like the markup it emits; `attrs` is
+optional (`⟨ :br ⟩[]` gives `<br/>`).  The operator lives at the use site because
+it cannot come through a *namespaced* import."
+
+  requires: ">=0.11" }
+
+# Model ---------------------------------------------------------------
+# An element is a list `[tag, attrs, child...]`, matching what eucalypt's
+# XML importer produces: the tag is a *symbol*, attrs a block, and a child
+# is another element or a bare text string.  `el` accepts a string or a
+# symbol tag and normalises it to a symbol, so a constructed element is
+# structurally identical to an imported one (the round-trip test relies on
+# this).
+#
+# These are variable-length, heterogeneous lists, which the type system
+# cannot describe yet, so the constructors and renderers carry no type
+# annotation; only the string-in / string-out helpers are typed.
+
+` { doc: "`el(tag, attrs, children)` - an element.  `tag` is a string or
+symbol (normalised to a symbol); `attrs` a block of attribute name ->
+value; `children` a list of child elements and/or text strings." }
+el(tag, attrs, children): concat[[tag str.of sym, attrs], children]
+
+` { doc: "`el-(tag, children)` - an element with no attributes." }
+el-(tag, children): el(tag, {}, children)
+
+` { doc: "`leaf(tag, attrs, s)` - an element whose only child is the text
+`s` (e.g. `<title>Hello</title>`)." }
+leaf(tag, attrs, s): el(tag, attrs, [s])
+
+# Escaping ------------------------------------------------------------
+# `str.split-on` is a regex split, but none of the five XML metacharacters
+# (& < > " ') are regex-special, so splitting on them literally is safe.
+
+` :internal
+sub(from, to, s): s str.split-on(from) str.join-on(to)
+
+` { doc: "`escape-text(s)` - escape `&`, `<`, `>` for use in element
+content.  `&` is escaped first so entities are not doubled."
+    type: "string -> string" }
+escape-text(s): s sub("&", "&amp;") sub("<", "&lt;") sub(">", "&gt;")
+
+` { doc: "`escape-attr(s)` - escape an attribute value: `escape-text` plus
+the double- and single-quote characters."
+    type: "string -> string" }
+escape-attr(s): s escape-text sub(c"\"", "&quot;") sub("'", "&apos;")
+
+# Attributes ----------------------------------------------------------
+
+` :internal
+attr[k, v]: { ev: v str.of escape-attr, out: c" {k}=\"{ev}\"" }.out
+
+` :internal
+attrs-str(attrs): attrs elements map(attr) str.join-on("")
+
+# Compact renderer ----------------------------------------------------
+
+` :internal
+render(node): node string? then(node escape-text, node render-el)
+
+` :internal
+render-el(e): {
+  tag: e head
+  a: e second attrs-str
+  kids: e drop(2)
+  inner: kids map(render) str.join-on("")
+  out: (kids count) = 0 then(c"<{tag}{a}/>", c"<{tag}{a}>{inner}</{tag}>")
+}.out
+
+` { doc: "`to-xml(node)` - render an element to compact XML (no
+insignificant whitespace).  Empty elements self-close as `<tag/>`." }
+to-xml(node): node render
+
+# Pretty renderer -----------------------------------------------------
+# An element with any element child is laid out over multiple indented
+# lines; an element whose children are all text stays on one line so no
+# whitespace is injected into its text content.
+
+` :internal
+indent(ind, s): c"{ind}{s}"
+
+# Mirror the compact `render` (inline `then`, no intermediate block) so the
+# text branch's `escape-text` is only ever forced for a string node.
+` :internal
+render-p(ind, node): node string? then(indent(ind, node escape-text), render-el-p(ind, node))
+
+` :internal
+render-el-p(ind, e): {
+  tag: e head
+  a: e second attrs-str
+  kids: e drop(2)
+  cind: c"{ind}  "
+  has-el: (kids filter(list?) count) > 0
+  inner: kids map(render) str.join-on("")
+  block: kids map(render-p(cind)) str.join-on(c"\n")
+  out: (kids count) = 0 then(
+    c"{ind}<{tag}{a}/>",
+    has-el then(c"{ind}<{tag}{a}>\n{block}\n{ind}</{tag}>", c"{ind}<{tag}{a}>{inner}</{tag}>"))
+}.out
+
+` { doc: "`to-xml-pretty(node)` - render an element to indented XML." }
+to-xml-pretty(node): render-p("", node)
+
+# Documents -----------------------------------------------------------
+
+` { doc: "The XML declaration line (UTF-8)."
+    type: "string" }
+declaration: c"<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+
+` { doc: "`document(node)` - a complete document: declaration + compact
+body + trailing newline." }
+document(node): { body: node to-xml, out: c"{declaration}\n{body}\n" }.out
+
+` { doc: "`document-pretty(node)` - a complete document: declaration +
+indented body + trailing newline." }
+document-pretty(node): { body: node to-xml-pretty, out: c"{declaration}\n{body}\n" }.out

@@ -8,17 +8,18 @@ jobs:
   test:
     name: eu test
     runs-on: ubuntu-latest
-    env:
-      EU_TAG: "0.8.1"
-      EU_SHA256: "6c88770f479353d194541bb3bc5a6d1f7c4a13b7a1a736d4f31b72131e346bbb"
     steps:
       - uses: actions/checkout@v4
       - name: Install eucalypt
         run: |
           set -euo pipefail
-          url="https://github.com/curvelogic/eucalypt/releases/download/${EU_TAG}/eucalypt-x86_64-linux.tgz"
+          # Track the latest eu release. The grove now needs 0.11+ (the
+          # XML-like operator syntax in lib/xml.eu relies on the circumfix
+          # call-sugar parser fix that landed in 0.11); tracking latest keeps
+          # us current without re-pinning. The releases/latest/download
+          # redirect resolves the asset without hitting the rate-limited API.
+          url="https://github.com/curvelogic/eucalypt/releases/latest/download/eucalypt-x86_64-linux.tgz"
           curl -fsSL "$url" -o eu.tgz
-          echo "${EU_SHA256}  eu.tgz" | sha256sum -c -
           tar -xzf eu.tgz
           sudo install eucalypt-x86_64-linux/eu /usr/local/bin/eu
           eu version
