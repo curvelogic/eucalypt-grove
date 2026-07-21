@@ -7,8 +7,9 @@
 ## What is this?
 
 Eucalypt is a lazy functional language for generating, templating and transforming
-structured data (YAML, JSON, TOML, XML, CSV, EDN, text). **Eucalypt Grove** collects
-non-trivial, real-world examples of using it.
+structured data (YAML, JSON, TOML, XML, CSV, EDN, text). **Eucalypt
+Grove** is a *contrib*-style collection of non-trivial, real-world
+inspired examples of using it.
 
 Almost every project here has the same shape:
 
