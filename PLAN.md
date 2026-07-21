@@ -34,10 +34,10 @@ Just confirm:
 > Verified release facts (tag, asset URL, checksum) are in Appendix A, kept in sync
 > with the environment's startup pin.
 
-**Read the language docs before writing `.eu`.** In the `curvelogic/eucalypt`
-checkout, read first: `docs/reference/agent-reference.md`,
-`docs/appendices/syntax-gotchas.md`, `docs/eucalypt-style.md`. The precedence and
-prelude traps in §2.7 catch everyone.
+**Read the language docs before writing `.eu`.** This is mandatory, not
+advisory — §2 lists the required reading (agent reference, syntax gotchas, style
+guide, LLM docs) in the `curvelogic/eucalypt` repo. The precedence and prelude
+traps documented there catch everyone.
 
 **First actions for the new session:**
 1. Confirm repo scope and that `eu version` works (installed by the environment).
@@ -88,99 +88,37 @@ CUE (validation/constraints), Dhall (typed, safe imports) and Style Dictionary
 
 ---
 
-## 2. Eucalypt capability brief
+## 2. Required reading — the eucalypt documentation
 
-What the building session needs to know about the tool. Verified against the docs
-and `eu` 0.7.0.1851.
+A "capability brief" used to live here; it duplicated the eucalypt documentation
+and inevitably drifted. The authority on eucalypt is the documentation in the
+[`curvelogic/eucalypt`](https://github.com/curvelogic/eucalypt) repo — **agents
+must read the following before writing, reviewing or modifying any `.eu` code**,
+and must consult the docs rather than answer from memory:
 
-### 2.1 Formats
+- **Agent reference** — [`docs/reference/agent-reference.md`](https://github.com/curvelogic/eucalypt/blob/master/docs/reference/agent-reference.md)
+  — dense reference for syntax, the prelude, string functions, imports, render
+  targets, testing and the CLI.
+- **Syntax gotchas** — [`docs/appendices/syntax-gotchas.md`](https://github.com/curvelogic/eucalypt/blob/master/docs/appendices/syntax-gotchas.md)
+  — the unusual precedence and syntax choices and the traps they create
+  (catenation precedence, strings and escapes, interpolation limits, block-field
+  shadowing, symbol-taking functions). Every trap that has bitten this project
+  is recorded there.
+- **Style guide** — [`docs/eucalypt-style.md`](https://github.com/curvelogic/eucalypt/blob/master/docs/eucalypt-style.md)
+  — idiomatic patterns: pipelines, `when`/`cond`, parameter order, sets for
+  membership, folds over recursion, predicates ending in `?`.
+- **LLM docs** — [`docs/llms.txt`](https://github.com/curvelogic/eucalypt/blob/master/docs/llms.txt)
+  (index) and [`docs/llms-full.txt`](https://github.com/curvelogic/eucalypt/blob/master/docs/llms-full.txt)
+  (the whole documentation corpus in one file) for broader coverage.
 
-- **Import:** YAML, JSON, JSON Lines (+ streaming), TOML, EDN, XML, CSV
-  (+ streaming), plain text (+ streaming), and `.eu`.
-- **Export:** YAML (default), JSON (`-j` / `-x json`), TOML (`-x toml`),
-  EDN (`-x edn`), Text (`-x text`), Eucalypt (`-x eu`), plus HTML / "markup" /
-  "table" exporters.
-- **Critical gap:** **XML is import-only.** To *emit* XML (OSCAL, EPUB/OPF, CSAF,
-  MusicXML, MARCXML, RSS/Atom, KML/GPX, SVG, TMX) you build the markup as text via
-  the text exporter (string building) or via the markup/HTML exporter. This is why
-  a **shared `lib/xml.eu` emission helper** is a high-leverage enabler (see §3.4).
+Also relevant when a corpus touches formats or the CLI:
+[`docs/reference/import-formats.md`](https://github.com/curvelogic/eucalypt/blob/master/docs/reference/import-formats.md),
+[`docs/reference/export-formats.md`](https://github.com/curvelogic/eucalypt/blob/master/docs/reference/export-formats.md)
+(note **XML is import-only** — corpora emit XML through the shared `lib/xml.eu`
+helper, see §5.6) and
+[`docs/reference/cli.md`](https://github.com/curvelogic/eucalypt/blob/master/docs/reference/cli.md).
 
-### 2.2 Output model & multi-file
-
-- A single `eu` run renders **one target → one output stream**. Multi-file
-  fan-out is done with `-t <target>` (one invocation per target) driven by a thin
-  Makefile/build wrapper, **or** by emitting a single document that is itself a
-  list/stream of resources (e.g. a YAML list `kubectl apply -f -` accepts).
-- Render targets are declared with metadata: `` ` :target-name `` (any bare symbol
-  is a target shortcut), `` ` :main `` marks the default. `eu list-targets file.eu`
-  enumerates them; `eu -t name file.eu` renders one.
-
-### 2.3 Layering / overrides
-
-- `merge(a,b)` shallow-merges; `a << b` (deep-merge) recursively merges nested
-  blocks (lists are replaced wholesale). Catenation `a b` of two blocks also
-  merges. This is the mechanism for base + environment/brand overlays.
-- Nested edits: `alter`, `update`, `merge-at`, `deep-merge-at` on key paths.
-
-### 2.4 Core expressiveness
-
-- Curried functions; sections `(+ 1)`; expression/block/string **anaphora**
-  (`_`, `•`, `{}`); generalised lookup `.(expr)`, `.[list]`, `."str"`, `.{block}`;
-  `deep-transform` for recursive rewrites; `map-values`, `map-keys`,
-  `map-elements`, `bimap`; `group-by`, `sort-by-num`, `qsort`; sets for membership;
-  `deep-find`/`deep-query` for nested extraction; infinite lists (`iterate`,
-  `ints-from`, `repeat`). String interpolation `"{expr}"` with format specifiers
-  `{n:%06d}`; regex via `str.*`; `str.sha256`, `str.base64-encode` (native — useful
-  for SRI/SBOM hashes).
-
-### 2.5 Typing
-
-- Gradual structural type system; annotate via `type:` metadata; `eu check` /
-  `eu check --strict`. Row polymorphism, literal types, partial types `T?`,
-  flow-sensitive narrowing, user-defined monads. Use it to give projects
-  schema-style guarantees.
-
-### 2.6 IO
-
-- IO monad (`io.shell`, `io.exec`, `io.shell-with`, `{ :io … }` blocks), gated by
-  `--allow-io` / `-I`. Whole-buffered, not streaming. Good for invoking external
-  validators/CLIs (zip an EPUB, run `kubectl --dry-run`, call a linter) — **not**
-  for large data pipelines. eucalypt is "not a scripting language"; keep IO at the
-  edges.
-
-### 2.7 Gotchas the building session must respect
-
-1. Catenation precedence is **low (20)** — all infix operators bind tighter.
-2. Dot `.` binds **tight (90)**: `list head.name` = `list (head.name)`.
-3. No lambda/arrow; `->` is `const`. Use sections / anaphora / named functions.
-4. Each `_` is a *new* param; reuse one param with `_0`.
-5. Backtick `` ` `` is metadata, not a comment; `#` is a comment.
-6. `/` is floor division; use `÷` for exact.
-7. Many "obvious" functions don't exist (`str.trim`, `flatten`, `even?`). Check
-   agent-reference §5.11. `str.replace/contains?/starts-with?/ends-with?`, `abs`
-   **do** exist.
-8. `has`/`deep-find`/`lookup-or` take **symbols** (`:key`), not strings.
-9. `str.split-on` is **regex** (`"[.]"` not `"."`).
-10. No whitespace before `(` in a call.
-11. Multiple imports go in **one** block: `{ import: ["a.eu","b.eu"] }`.
-12. `keys` returns symbols already.
-13. A binding that references a prelude function of the *same name* recurses
-    forever (shadowing) — rename the binding (e.g. `total: items count`, not
-    `count: items count`).
-
-### 2.8 Testing convention (verified)
-
-`eu test` finds targets named `test-*`, renders each to YAML, parses it back, and
-checks for `RESULT: PASS`. Tests needing IO set `requires-io: true` in target
-metadata (skipped gracefully without `--allow-io`). Assertion/expectation operators
-(`//=`, `//=?`, `//=?>`, `//!`) validate values in pipelines. A verified example is
-inlined in §5.4.
-
-### 2.9 Import resolution
-
-Relative imports resolve **source-relative first** (the importing file's
-directory), then the lib path (`-L`, CWD), transitively. So a project can
-`{ import: "../lib/xml.eu" }` and helpers can import their own neighbours.
+Re-read the gotchas and style guide whenever anything surprises you.
 
 ---
 
