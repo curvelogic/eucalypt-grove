@@ -840,12 +840,12 @@ public when **all** hold:
 complete and green, but the public flip is deliberately deferred until more
 examples land.)
 
-### 5.8 Licence (TODO before public)
+### 5.8 Licence (decided)
 
-The upstream `eucalypt` repo references a `LICENSE` (not present in the working tree
-inspected). **Decide the grove licence before going public** — most likely match upstream
-eucalypt's licence. Add `LICENSE` + a README licence section as part of the public-flip
-checklist.
+Dual **MIT / Apache-2.0**, attributed to Curve Logic — `LICENSE-MIT` +
+`LICENSE-APACHE` at the repo root, with licence sections in the README and
+`CONTRIBUTING.md` (contributions dual-licensed under both). Upstream eucalypt
+is adopting the same dual licence.
 
 ---
 
@@ -930,8 +930,8 @@ Security:
 ## Appendix B — Why this is a document, not a push
 
 The session that produced this could not create or push to `eucalypt-grove`: a Claude Code
-session's repository allow-list is fixed at creation (here: `curvelogic/eucalypt`,
-`curvelogic/eucalypt-playground`) and cannot be widened from inside the session, even though
+session's repository allow-list is fixed at creation (there: `curvelogic/eucalypt`
+and one other repo) and cannot be widened from inside the session, even though
 the "Claude" GitHub app has org-wide access, and even though repo creation via API is
 separately forbidden (`403`). The fix is to **create the new session with
 `curvelogic/eucalypt-grove` in scope** (see §0). The scaffold was built and verified locally

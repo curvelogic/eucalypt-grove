@@ -82,9 +82,24 @@ The build proceeds in phases (see [`PLAN.md`](PLAN.md) §4 for detail and ration
 
 Pre-release. The repository goes public once at least one project is complete
 end-to-end (see [`CONTRIBUTING.md`](CONTRIBUTING.md#acceptance-criteria)) and CI is
-green on `main`. A licence will be chosen as part of that step (see `PLAN.md` §5.8).
+green on `main`.
 
 ## Continuous integration
 
 CI installs the latest `eu` release and runs every
 `*/tests.eu`. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+## Licence
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or
+  <http://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or
+  <http://opensource.org/licenses/MIT>)
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in the work by you, as defined in the Apache-2.0 licence, shall be
+dual licensed as above, without any additional terms or conditions.
