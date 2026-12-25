@@ -135,12 +135,18 @@ log(o): rule(:log, o)
     type: "{{ref: string, expression: Expr, skip: block, ..}} -> Rule" }
 skip(o): rule(:skip, o) << { action_parameters: o.skip }
 
+` { doc: "`rate-limit-action(o)` - `o.action`, or `:block` without one.  The
+type is asserted because `action` is optional, so it lies in the open tail
+of `o`, where the checker cannot see its type."
+    type: "!{{..}} -> Action" }
+rate-limit-action(o): o lookup-or(:action, :block)
+
 ` { doc: "`rate-limit(o)` - a rate-limiting rule.  Keys: `ref`,
 `expression`, optional `action` (default block), and a `ratelimit` block
 (`characteristics` and `requests_per_period` required; `period` defaults
 to 60, `mitigation_timeout` to 600)."
     type: "{{ref: string, expression: Expr, ratelimit: {{characteristics: [string], requests_per_period: number, ..}}, ..}} -> Rule" }
-rate-limit(o): rule(o lookup-or(:action, :block), o) << {
+rate-limit(o): rule(rate-limit-action(o), o) << {
   ratelimit: { period: 60, mitigation_timeout: 600 } << o.ratelimit
 }
 
