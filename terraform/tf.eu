@@ -17,7 +17,7 @@ Terraform's dependency graph.
 In other words Eucalypt replaces HCL *authoring*; Terraform keeps its
 runtime graph, state and providers."
 
-  requires: ">=0.8"
+  requires: ">=0.16"
 
   types: {
     # A resource / data handle: the Terraform `body` plus a typed reference
@@ -29,7 +29,7 @@ runtime graph, state and providers."
     # An assembled Terraform document - a block of top-level sections
     # (`resource`, `data`, `provider`, `variable`, `output`, `locals`,
     # `terraform`), each a block collecting its nodes / fragments.
-    Document: "Dict(block)"
+    Document: "block(block)"
   } }
 
 # References ---------------------------------------------------------

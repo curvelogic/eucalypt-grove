@@ -49,8 +49,8 @@ eucalypt-grove/
 ## Running
 
 Install the `eu` binary — the grove tracks the **latest** eu release and now
-needs **0.11+** (the XML-like operator syntax in `lib/xml.eu` relies on a parser
-fix from 0.11); see the
+needs **0.16+** (the terraform corpus uses the `block(T)` type, named in 0.16);
+see the
 [eucalypt releases](https://github.com/curvelogic/eucalypt/releases). Then, from a
 project directory:
 
