@@ -51,7 +51,7 @@ role-policy-attachment(local, r, policy-arn): tf.resource("aws_iam_role_policy_a
 assume, with each managed policy in `arns` attached.  Returns a block with
 `.handle` (the role) and `.nodes` (the role plus its attachments) to
 splice into a `document`."
-    type: "string -> string -> [string] -> {{handle: Node, nodes: [Node]}}" }
+    type: "string -> string -> [string] -> {{handle: Node, nodes: [Node], ..}}" }
 service-role(local, service, arns): {
   handle: role(local, { name: local, assume_role_policy: assume-role(service) render-as(:json) })
   attach([i, arn]): role-policy-attachment("{local}-{i}", handle, arn)
